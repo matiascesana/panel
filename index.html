@@ -929,6 +929,95 @@ button[onclick*="delete"] {
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<style>
+/* ===== Notas de pedido a proveedores ===== */
+.np-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;border-bottom:2px solid #e2e8f0;padding-bottom:8px}
+.np-tab{background:#f1f5f9;border:none;border-radius:8px;padding:9px 14px;font-weight:600;cursor:pointer;color:var(--text-main)}
+.np-tab.active{background:var(--primary);color:#fff}
+.np-hide{display:none !important}
+.np-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.np-toolbar select,.np-f input,.np-f select,.np-f textarea,.np-search,.np-manual input,.np-det textarea{padding:9px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;box-sizing:border-box;background:#fff;font-family:inherit}
+.np-btn{padding:9px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;cursor:pointer;font-weight:600;font-size:14px}
+.np-btn:hover{background:#f1f5f9}
+.np-btn-primary{background:var(--primary);color:#fff;border-color:var(--primary)}
+.np-btn-primary:hover{background:var(--primary-hover)}
+.np-btn-danger{color:#b91c1c;border-color:#fecaca}
+.np-btn-sm{padding:6px 10px;font-size:13px}
+.np-hint{color:#64748b;font-size:13px;margin:6px 0 12px}
+.np-muted{color:#64748b;font-weight:400;font-size:.85em}
+.np-resumen{font-size:13px;color:#475569;margin-bottom:10px}
+.np-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:10px;box-shadow:var(--shadow-sm)}
+.np-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}
+.np-meta{font-size:13px;color:#64748b;margin:2px 0}
+.np-total{font-size:1.15em;font-weight:700;margin:6px 0}
+.np-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.np-badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:700;background:#e2e8f0;color:#334155}
+.np-badge.b-borrador{background:#e2e8f0;color:#334155}
+.np-badge.b-enviada{background:#dbeafe;color:#1d4ed8}
+.np-badge.b-recibida{background:#dcfce7;color:#15803d}
+.np-badge.b-cancelada{background:#fee2e2;color:#b91c1c}
+.np-badge.b-pendiente{background:#fef3c7;color:#b45309}
+.np-badge.b-aplicada{background:#dcfce7;color:#15803d}
+.np-badge.b-anulada{background:#e2e8f0;color:#64748b}
+.np-badge.b-nuevo{background:#fde68a;color:#92400e}
+.np-badge.b-cat{background:#e0e7ff;color:#3730a3}
+.np-badge.b-lista{background:#f3e8ff;color:#6b21a8}
+.np-ov{display:none;position:fixed;inset:0;background:rgba(15,23,42,.65);z-index:20600;overflow:auto;padding:16px;box-sizing:border-box}
+.np-ov.show{display:flex}
+.np-box{background:#fff;width:100%;max-width:980px;border-radius:16px;padding:20px;position:relative;margin:auto;box-sizing:border-box}
+.np-x{position:absolute;right:16px;top:10px;cursor:pointer;font-size:30px;color:#64748b;line-height:1}
+.np-h{margin:0 0 12px;color:var(--secondary);font-size:1.25em;padding-right:30px}
+.np-row{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px}
+.np-f{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#334155;min-width:130px}
+.np-grow{flex:1;min-width:180px}
+.np-sec{border-top:1px solid #e2e8f0;padding-top:10px;margin-top:12px}
+.np-sec-t{font-weight:700;margin-bottom:8px;color:var(--secondary)}
+.np-chk-wrap{display:flex;flex-wrap:wrap;gap:6px}
+.np-chk{display:flex;gap:6px;align-items:center;font-size:13px;color:#334155;padding:4px 8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px}
+.np-search{width:100%;margin-bottom:6px}
+.np-results{max-height:240px;overflow:auto;margin-top:6px;border:1px solid #e2e8f0;border-radius:10px}
+.np-results:empty{display:none}
+.np-res{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid #f1f5f9;cursor:pointer;font-size:14px}
+.np-res:hover{background:#eef2ff}
+.np-res small{color:#64748b}
+.np-manual{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:flex-end}
+.np-manual input{flex:1;min-width:140px}
+.np-manual .np-f{flex:1}
+.np-line{border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:8px;background:#fafbff}
+.np-line-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:6px}
+.np-line-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;align-items:end}
+.np-line-grid label{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#475569}
+.np-line-grid input,.np-line-grid select{padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;width:100%;box-sizing:border-box}
+.np-dsc{display:flex;gap:4px}
+.np-dsc select{width:58px;flex:none}
+.np-out{font-size:12px;color:#475569}
+.np-out b{display:block;font-size:15px;color:var(--text-main)}
+.np-comp{display:flex;justify-content:space-between;gap:8px;align-items:center;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:14px;background:#fff}
+.np-comp.pend{background:#fffbeb;border-color:#fde68a}
+.np-comp .mm-neg{color:#15803d;font-weight:700}
+.np-comp .mm-pos{color:#b45309;font-weight:700}
+.np-totales{margin-top:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px 14px}
+.np-trow{display:flex;justify-content:space-between;padding:3px 0;font-size:14px}
+.np-trow.big{font-size:1.2em;font-weight:800;border-top:2px solid #cbd5e1;margin-top:4px;padding-top:6px}
+.np-foot{position:sticky;bottom:-20px;background:#fff;border-top:1px solid #e2e8f0;padding:10px 0 4px;margin-top:14px;display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+.np-foot-info{flex:1;font-size:13px;color:#475569}
+.np-det{margin:8px 0;border:1px dashed #cbd5e1;border-radius:10px;padding:8px 10px}
+.np-det textarea{width:100%;margin-top:8px}
+.np-file{border:1px solid #c7d2fe;background:#f8faff;border-radius:12px;padding:12px;margin:10px 0}
+.np-prev{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+.np-prev th,.np-prev td{border:1px solid #e2e8f0;padding:4px 6px;text-align:left}
+.np-prev th{background:#eef2ff}
+.np-scroll{max-height:60vh;overflow:auto}
+.np-table{width:100%;border-collapse:collapse;font-size:13px}
+.np-table th,.np-table td{border-bottom:1px solid #e2e8f0;padding:6px 8px;text-align:left}
+.np-table td.r,.np-table th.r{text-align:right}
+@media(max-width:768px){
+  .np-ov{padding:0}
+  .np-box{border-radius:0;min-height:100%;padding:14px}
+  .np-foot{bottom:-14px}
+  .np-toolbar select,.np-toolbar .np-btn{flex:1 1 100%}
+}
+</style>
 </head>
 
 
@@ -945,6 +1034,7 @@ button[onclick*="delete"] {
     <li><button class="tab-btn" data-tab="ctaCte">Cuenta Corriente</button></li>
     <li><button class="tab-btn" data-tab="reporteVentas">Reporte de Ventas</button></li>
     <li><button class="tab-btn" data-tab="compras">Compras</button></li>
+    <li><button class="tab-btn" data-tab="notasProv">📦 Notas de Pedido</button></li>
     <li><button class="tab-btn" data-tab="gananciaNeta">📈 Ganancia Neta</button></li>
     <li><button class="tab-btn" data-tab="categorias">Categorías</button></li>
     <li><button class="tab-btn" data-tab="tiposProducto">Tipos de Producto</button></li>
@@ -1390,6 +1480,56 @@ button[onclick*="delete"] {
 
     <div id="comprasListContainer" style="margin-top:20px;">
         <p>Cargando facturas de compra...</p>
+    </div>
+</section>
+
+<section id="notasProv" class="section">
+    <h2>📦 Notas de Pedido a Proveedores</h2>
+    <p style="color:#555;max-width:820px;margin:0 0 14px;">Cargá las listas de precios de tus proveedores y armá notas de pedido <b>separadas por marca</b>, tomando productos que ya tenés en el catálogo o productos nuevos que ofrece el proveedor. Podés aplicar descuentos por producto, un descuento general y compensaciones (productos olvidados o mal facturados de un pedido anterior). Todo queda registrado.</p>
+
+    <div class="np-tabs">
+        <button class="np-tab active" data-nptab="notas" onclick="NP.tab('notas')">📋 Notas de pedido</button>
+        <button class="np-tab" data-nptab="listas" onclick="NP.tab('listas')">💲 Listas de precios</button>
+        <button class="np-tab" data-nptab="comp" onclick="NP.tab('comp')">⚖️ Compensaciones</button>
+    </div>
+
+    <div id="npPaneNotas" class="np-pane">
+        <div class="np-toolbar">
+            <button class="np-btn np-btn-primary" onclick="NP.abrirNota()">➕ Nueva nota de pedido</button>
+            <select id="npFProv" onchange="NP.renderNotas()"></select>
+            <select id="npFMarca" onchange="NP.renderNotas()"></select>
+            <select id="npFEstado" onchange="NP.renderNotas()">
+                <option value="">Todos los estados</option>
+                <option value="borrador">Borrador</option>
+                <option value="enviada">Enviada</option>
+                <option value="recibida">Recibida</option>
+                <option value="cancelada">Cancelada</option>
+            </select>
+        </div>
+        <div id="npNotasResumen" class="np-resumen"></div>
+        <div id="npNotasList"></div>
+    </div>
+
+    <div id="npPaneListas" class="np-pane np-hide">
+        <div class="np-toolbar">
+            <button class="np-btn np-btn-primary" onclick="NP.abrirUpload()">📂 Cargar lista(s) de precios</button>
+        </div>
+        <div id="npListasList"></div>
+    </div>
+
+    <div id="npPaneComp" class="np-pane np-hide">
+        <div class="np-toolbar">
+            <button class="np-btn np-btn-primary" onclick="NP.abrirCompSolo()">➕ Nueva compensación</button>
+            <select id="npCFEstado" onchange="NP.renderComps()">
+                <option value="pendiente">Pendientes</option>
+                <option value="aplicada">Aplicadas</option>
+                <option value="anulada">Anuladas</option>
+                <option value="">Todas</option>
+            </select>
+            <select id="npCFProv" onchange="NP.renderComps()"></select>
+        </div>
+        <p class="np-hint">Una compensación es un ajuste a favor tuyo o del proveedor (ej: un producto que olvidaron enviar, una factura mal hecha). Queda <b>pendiente</b> hasta que la aplicás en una nota de pedido; desde ahí queda vinculada a esa nota.</p>
+        <div id="npCompList"></div>
     </div>
 </section>
 
@@ -3145,6 +3285,9 @@ function activateSection(tab) {
             break;
         case 'compras':
             if (typeof initComprasSection === 'function') initComprasSection();
+            break;
+        case 'notasProv':
+            if (typeof initNotasProvSection === 'function') initNotasProvSection();
             break;
         case 'gananciaNeta':
             if (typeof initGananciaNetaSection === 'function') initGananciaNetaSection();
@@ -12908,6 +13051,133 @@ async function calcularGananciaNeta() {
 
 
 <!-- ================= MODAL: Nueva Factura de Compra ================= -->
+<datalist id="npProvList"></datalist>
+
+<!-- ===== Notas de pedido a proveedores: modales ===== -->
+<div id="npModalUpload" class="np-ov">
+  <div class="np-box">
+    <span class="np-x" onclick="NP.cerrar('npModalUpload')">&times;</span>
+    <h2 class="np-h">📂 Cargar listas de precios</h2>
+    <div class="np-row">
+      <label class="np-f np-grow">Proveedor
+        <input type="text" id="npUProv" list="npProvList" placeholder="Nombre del proveedor" autocomplete="off">
+      </label>
+      <label class="np-f np-grow">Archivos (Excel, CSV o TXT) — podés elegir varios
+        <input type="file" id="npUFiles" accept=".xlsx,.xls,.xlsm,.ods,.csv,.txt,.tsv" multiple onchange="NP.upFiles(this)">
+      </label>
+    </div>
+    <details class="np-det">
+      <summary>📋 …o pegar el texto de una lista (por ejemplo copiada de un PDF)</summary>
+      <textarea id="npUPaste" rows="5" placeholder="Pegá acá las filas: producto + precio. Se separan por tabulación, punto y coma, 2+ espacios, o el precio al final de la línea."></textarea>
+      <div style="margin-top:6px;"><button class="np-btn" onclick="NP.upPegado()">Agregar texto pegado</button></div>
+    </details>
+    <p class="np-hint">Para cada archivo, revisá que las columnas detectadas sean las correctas (Descripción y Precio son obligatorias). Si la lista de un proveedor mezcla varias marcas, podés indicar la columna de marca para que la nota de pedido muestre sólo los productos de la marca elegida.</p>
+    <div id="npUFilesList"></div>
+    <div class="np-foot">
+      <div class="np-foot-info" id="npUResumen"></div>
+      <button class="np-btn" onclick="NP.cerrar('npModalUpload')">Cancelar</button>
+      <button class="np-btn np-btn-primary" id="npUGuardar" onclick="NP.upGuardar()">💾 Guardar listas</button>
+    </div>
+  </div>
+</div>
+
+<div id="npModalLista" class="np-ov">
+  <div class="np-box">
+    <span class="np-x" onclick="NP.cerrar('npModalLista')">&times;</span>
+    <h2 class="np-h" id="npLTitulo">Lista</h2>
+    <input type="search" id="npLBuscar" placeholder="Buscar en la lista…" oninput="NP.verListaFiltrar()" class="np-search">
+    <div id="npLBody" class="np-scroll"></div>
+  </div>
+</div>
+
+<div id="npModalNota" class="np-ov">
+  <div class="np-box">
+    <span class="np-x" onclick="NP.cerrarNota()">&times;</span>
+    <h2 class="np-h" id="npNTitulo">📦 Nueva nota de pedido</h2>
+
+    <div class="np-row">
+      <label class="np-f">Fecha <input type="date" id="npNFecha"></label>
+      <label class="np-f np-grow">Proveedor <input type="text" id="npNProv" list="npProvList" placeholder="Proveedor" autocomplete="off" onchange="NP.cambioProv()"></label>
+      <label class="np-f np-grow">Marca <select id="npNMarca" onchange="NP.cambioMarca()"></select></label>
+      <label class="np-f">Estado
+        <select id="npNEstado">
+          <option value="borrador">Borrador</option>
+          <option value="enviada">Enviada</option>
+          <option value="recibida">Recibida</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="np-sec">
+      <div class="np-sec-t">Listas de precios a usar</div>
+      <div id="npNListas" class="np-chk-wrap"></div>
+    </div>
+
+    <div class="np-sec">
+      <div class="np-sec-t">Agregar productos</div>
+      <input type="search" id="npNBuscar" class="np-search" placeholder="Buscar por nombre (en las listas y en tu catálogo)…" oninput="NP.buscarDebounce()" autocomplete="off">
+      <label class="np-chk"><input type="checkbox" id="npNOtrasMarcas" onchange="NP.buscar()"> Mostrar también productos de otras marcas</label>
+      <div id="npNResultados" class="np-results"></div>
+      <div style="margin-top:6px;">
+        <button class="np-btn" type="button" onclick="NP.toggleManual()">✍️ Agregar producto manualmente</button>
+      </div>
+      <div id="npNManual" class="np-manual np-hide">
+        <input type="text" id="npNManNombre" placeholder="Nombre del producto">
+        <input type="number" id="npNManPrecio" placeholder="Precio" min="0" step="any" inputmode="decimal">
+        <button class="np-btn np-btn-primary" type="button" onclick="NP.addManual()">Agregar</button>
+      </div>
+    </div>
+
+    <div class="np-sec">
+      <div class="np-sec-t">Productos del pedido <span id="npNCantItems" class="np-muted"></span></div>
+      <div id="npNLineas"></div>
+    </div>
+
+    <div class="np-sec">
+      <div class="np-sec-t">Descuento general</div>
+      <div class="np-row">
+        <label class="np-f">% sobre el subtotal <input type="number" id="npNDescPct" min="0" max="100" step="any" inputmode="decimal" value="0" oninput="NP.recalc()"></label>
+        <label class="np-f">+ Monto fijo ($) <input type="number" id="npNDescMonto" min="0" step="any" inputmode="decimal" value="0" oninput="NP.recalc()"></label>
+      </div>
+    </div>
+
+    <div class="np-sec">
+      <div class="np-sec-t">Compensaciones</div>
+      <div id="npNPend"></div>
+      <div id="npNComps"></div>
+      <button class="np-btn" type="button" onclick="NP.toggleCompForm()">➕ Agregar compensación a esta nota</button>
+      <div id="npNCompForm" class="np-manual np-hide"></div>
+    </div>
+
+    <label class="np-f" style="margin-top:10px;">Observaciones (opcional)
+      <textarea id="npNObs" rows="2" placeholder="Condiciones de pago, forma de entrega, aclaraciones…"></textarea>
+    </label>
+
+    <div id="npNTotales" class="np-totales"></div>
+
+    <div class="np-foot">
+      <button class="np-btn" onclick="NP.cerrarNota()">Cancelar</button>
+      <button class="np-btn np-btn-primary" id="npNGuardar" onclick="NP.guardarNota()">💾 Guardar nota</button>
+    </div>
+  </div>
+</div>
+
+<div id="npModalComp" class="np-ov">
+  <div class="np-box" style="max-width:560px;">
+    <span class="np-x" onclick="NP.cerrar('npModalComp')">&times;</span>
+    <h2 class="np-h">⚖️ Nueva compensación pendiente</h2>
+    <div class="np-row">
+      <label class="np-f np-grow">Proveedor <input type="text" id="npCSProv" list="npProvList" autocomplete="off" onchange="NP.compSoloProv()"></label>
+      <label class="np-f np-grow">Marca (opcional) <select id="npCSMarca"></select></label>
+    </div>
+    <div id="npCSForm"></div>
+    <div class="np-foot">
+      <button class="np-btn" onclick="NP.cerrar('npModalComp')">Cancelar</button>
+      <button class="np-btn np-btn-primary" onclick="NP.guardarCompSolo()">💾 Guardar</button>
+    </div>
+  </div>
+</div>
+
 <div id="modalCompra" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:20500; justify-content:center; align-items:center; backdrop-filter: blur(2px);">
     <div style="background:white; width:95%; max-width:800px; max-height:92vh; overflow-y:auto; border-radius:16px; padding:25px; box-shadow: var(--shadow-md); position:relative;">
         <span onclick="cerrarModalCompra()" style="position:absolute; right:20px; top:15px; cursor:pointer; font-size:28px; color:#666;">&times;</span>
@@ -13226,6 +13496,910 @@ async function confirmarResetStock() {
         btn.innerHTML = textoOriginal;
     }
 }
+</script>
+
+<script>
+/* =========================================================
+   📦 NOTAS DE PEDIDO A PROVEEDORES
+   Tablas Supabase: listas_precios_proveedor, notas_pedido_proveedor,
+   compensaciones_proveedor (ver notas_pedido_proveedores.sql)
+   ========================================================= */
+(function () {
+'use strict';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = s => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+const money = n => '$' + r2(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const toast = m => { if (typeof showToast === 'function') showToast(m); else alert(m); };
+const hoy = () => new Date().toLocaleDateString('en-CA');
+const fmtFecha = d => { if (!d) return ''; const p = String(d).slice(0, 10).split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : d; };
+const uid = () => 'k' + Math.random().toString(36).slice(2, 9);
+const letra = j => { let s = '', n = j; do { s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26) - 1; } while (n >= 0); return s; };
+const ESTADOS = { borrador: 'Borrador', enviada: 'Enviada', recibida: 'Recibida', cancelada: 'Cancelada' };
+const TIPOS_COMP = {
+    a_favor_nuestro: '➖ Nos deben (resta del pedido)',
+    a_favor_proveedor: '➕ Les debemos (suma al pedido)'
+};
+
+const NP = {
+    tabActual: 'notas', marcas: [], catalogo: null, listas: [], notas: [], comps: [],
+    files: [], nota: null, results: [], idxListas: {}, verLista: null, _t: null
+};
+
+/* ---------------- Números y archivos ---------------- */
+function parseNum(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : NaN;
+    if (v == null) return NaN;
+    let s = String(v).trim().replace(/[^\d.,\-]/g, '');
+    if (!s || s === '-') return NaN;
+    const lc = s.lastIndexOf(','), ld = s.lastIndexOf('.');
+    if (lc > -1 && ld > -1) {
+        s = lc > ld ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+    } else if (lc > -1) {
+        s = s.split(',').length > 2 ? s.replace(/,/g, '') : s.replace(',', '.');
+    } else if (ld > -1) {
+        const parts = s.split('.');
+        if (parts.length > 2) s = s.replace(/\./g, '');
+        else if (parts[1].length === 3 && /^\d{1,3}$/.test(parts[0]) && parts[0] !== '0') s = s.replace('.', '');
+    }
+    const n = parseFloat(s);
+    return isFinite(n) ? n : NaN;
+}
+
+function parseCSV(txt) {
+    const first = txt.split(/\r?\n/).slice(0, 5).join('\n');
+    const cnt = ch => first.split(ch).length - 1;
+    let delim = ';', best = cnt(';');
+    if (cnt('\t') > best) { delim = '\t'; best = cnt('\t'); }
+    if (cnt(',') > best) delim = ',';
+    const rows = []; let row = [], cur = '', q = false;
+    for (let i = 0; i < txt.length; i++) {
+        const c = txt[i];
+        if (q) {
+            if (c === '"') { if (txt[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c;
+        } else if (c === '"') q = true;
+        else if (c === delim) { row.push(cur); cur = ''; }
+        else if (c === '\n' || c === '\r') {
+            if (c === '\r' && txt[i + 1] === '\n') i++;
+            row.push(cur); cur = ''; rows.push(row); row = [];
+        } else cur += c;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter(r => r.some(c => String(c).trim() !== ''));
+}
+
+function parsePegado(text) {
+    return text.split(/\r?\n/).map(l => l.replace(/\s+$/, '')).filter(l => l.trim()).map(l => {
+        let cells;
+        if (l.includes('\t')) cells = l.split('\t');
+        else if (l.includes(';')) cells = l.split(';');
+        else if (/\s{2,}/.test(l.trim())) cells = l.trim().split(/\s{2,}/);
+        else {
+            const m = l.trim().match(/^(.*\S)\s+\$?\s*(\d[\d.,]*)$/);
+            cells = m ? [m[1], m[2]] : [l.trim()];
+        }
+        return cells.map(c => c.trim());
+    });
+}
+
+function adivinarColumnas(rows) {
+    const limit = Math.min(rows.length, 25);
+    const rxC = /(c[oó]d|sku|ref\b|referencia)/i, rxP = /(precio|p\.?\s*lista|p\.?\s*u\b|costo|importe|valor)/i,
+        rxD = /(descrip|producto|art[ií]culo|detalle|nombre)/i, rxM = /(marca|rubro|l[ií]nea|linea|familia)/i;
+    for (let i = 0; i < limit; i++) {
+        const r = rows[i] || []; let d = -1, p = -1, c = -1, m = -1;
+        r.forEach((cell, j) => {
+            const t = String(cell == null ? '' : cell);
+            if (c < 0 && rxC.test(t)) c = j;
+            else if (p < 0 && rxP.test(t)) p = j;
+            else if (m < 0 && rxM.test(t)) m = j;
+            else if (d < 0 && rxD.test(t)) d = j;
+        });
+        if (d > -1 && p > -1) return { hdr: i, cDesc: d, cPrecio: p, cCod: c, cMarca: m };
+    }
+    const ncol = Math.max(0, ...rows.slice(0, limit).map(r => r.length));
+    let bestP = -1, bestPc = 0, bestD = -1, bestDl = 0;
+    for (let j = 0; j < ncol; j++) {
+        let nums = 0, txt = 0, len = 0;
+        for (let i = 0; i < limit; i++) {
+            const v = (rows[i] || [])[j];
+            if (v === '' || v == null) continue;
+            const s = String(v);
+            if (!isNaN(parseNum(v)) && /\d/.test(s) && !/[a-z]{3,}/i.test(s)) nums++; else { txt++; len += s.length; }
+        }
+        if (nums > bestPc) { bestPc = nums; bestP = j; }
+        if (txt && len / txt > bestDl) { bestDl = len / txt; bestD = j; }
+    }
+    return { hdr: -1, cDesc: bestD, cPrecio: bestP, cCod: -1, cMarca: -1 };
+}
+
+function filasAItems(rows, m) {
+    const out = [];
+    if (m.cDesc < 0 || m.cPrecio < 0) return out;
+    for (let i = (m.hdr >= 0 ? m.hdr + 1 : 0); i < rows.length; i++) {
+        const r = rows[i] || [];
+        const nombre = String(r[m.cDesc] == null ? '' : r[m.cDesc]).trim();
+        const precio = parseNum(r[m.cPrecio]);
+        if (nombre.length < 2 || isNaN(precio) || precio <= 0) continue;
+        const it = { n: nombre, p: r2(precio) };
+        if (m.cCod >= 0 && r[m.cCod] !== '' && r[m.cCod] != null) it.c = String(r[m.cCod]).trim();
+        if (m.cMarca >= 0 && r[m.cMarca] !== '' && r[m.cMarca] != null) it.m = String(r[m.cMarca]).trim();
+        out.push(it);
+    }
+    return out;
+}
+
+let _xlsxP = null;
+function cargarXLSX() {
+    if (window.XLSX) return Promise.resolve();
+    if (_xlsxP) return _xlsxP;
+    _xlsxP = new Promise((res, rej) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+        s.onload = () => res();
+        s.onerror = () => { _xlsxP = null; rej(new Error('No se pudo cargar el lector de Excel. Probá con un archivo CSV.')); };
+        document.head.appendChild(s);
+    });
+    return _xlsxP;
+}
+
+async function leerArchivo(file) {
+    const ext = file.name.split('.').pop().toLowerCase();
+    if (['xlsx', 'xls', 'xlsm', 'ods'].includes(ext)) {
+        await cargarXLSX();
+        const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        return wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }) }))
+            .filter(s => s.rows.some(r => r.some(c => String(c).trim() !== '')));
+    }
+    const buf = await file.arrayBuffer();
+    let txt;
+    try { txt = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch (e) { txt = new TextDecoder('windows-1252').decode(buf); }
+    return [{ name: 'Datos', rows: parseCSV(txt.replace(/^\uFEFF/, '')) }];
+}
+
+/* ---------------- Cálculos de la nota ---------------- */
+function netoUnit(it) {
+    const p = Number(it.precioLista) || 0, d = Number(it.descVal) || 0;
+    return Math.max(0, r2(it.descTipo === 'monto' ? p - d : p * (1 - d / 100)));
+}
+function subLinea(it) {
+    const pagadas = Math.max(0, (Number(it.cantidad) || 0) - (Number(it.bonif) || 0));
+    return r2(pagadas * netoUnit(it));
+}
+function calc(n) {
+    let bruto = 0, sub = 0;
+    n.items.forEach(it => { bruto += (Number(it.cantidad) || 0) * (Number(it.precioLista) || 0); sub += subLinea(it); });
+    bruto = r2(bruto); sub = r2(sub);
+    const dItems = r2(bruto - sub);
+    const dGen = Math.min(sub, r2(sub * (Number(n.descPct) || 0) / 100 + (Number(n.descMonto) || 0)));
+    let comp = 0;
+    n.comps.forEach(c => { const m = r2(c.monto); comp += c.tipo === 'a_favor_proveedor' ? m : -m; });
+    comp = r2(comp);
+    return { bruto, dItems, sub, dGen, comp, total: r2(sub - dGen + comp) };
+}
+
+window.NP = NP;
+NP._util = { parseNum, parseCSV, parsePegado, adivinarColumnas, filasAItems, calc, netoUnit, subLinea, norm, money };
+
+/* ---------------- Carga de datos ---------------- */
+const MSG_TABLAS = e => `<p style="color:#c0392b;">No se pudieron cargar los datos: ${esc(e.message || e)}.<br><small>¿Ejecutaste el archivo <b>notas_pedido_proveedores.sql</b> en el SQL Editor de Supabase?</small></p>`;
+
+async function cargarTodo() {
+    const [m, l, n, c] = await Promise.all([
+        supabase.from('categorias').select('id,nombre').order('nombre'),
+        supabase.from('listas_precios_proveedor').select('*').order('created_at', { ascending: false }),
+        supabase.from('notas_pedido_proveedor').select('*').order('id', { ascending: false }),
+        supabase.from('compensaciones_proveedor').select('*').order('id', { ascending: false })
+    ]);
+    if (m.error) throw m.error;
+    if (l.error) throw l.error;
+    if (n.error) throw n.error;
+    if (c.error) throw c.error;
+    NP.marcas = m.data || [];
+    NP.listas = (l.data || []).map(x => { (x.items || []).forEach(it => { it._n = norm(it.n); }); return x; });
+    NP.notas = n.data || [];
+    NP.comps = c.data || [];
+}
+
+async function cargarCatalogo(forzar) {
+    if (NP.catalogo && !forzar) return NP.catalogo;
+    let from = 0, all = [];
+    for (;;) {
+        const { data, error } = await supabase.from('promociones').select('id,nombre,costo,stock,categoria_id').order('id').range(from, from + 999);
+        if (error) throw error;
+        all = all.concat(data || []);
+        if (!data || data.length < 1000) break;
+        from += 1000;
+    }
+    all.forEach(p => { p._n = norm(p.nombre); });
+    NP.catalogo = all;
+    return all;
+}
+
+function nombreMarca(id) { const m = NP.marcas.find(x => String(x.id) === String(id)); return m ? m.nombre : ''; }
+function marcaOpts(sel, vacio) {
+    return (vacio != null ? `<option value="">${esc(vacio)}</option>` : '') +
+        NP.marcas.map(m => `<option value="${m.id}" ${String(m.id) === String(sel) ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
+}
+function proveedoresConocidos() {
+    const mapa = {};
+    [...NP.listas, ...NP.notas, ...NP.comps].forEach(x => { if (x.proveedor && !mapa[norm(x.proveedor)]) mapa[norm(x.proveedor)] = x.proveedor; });
+    return Object.values(mapa).sort((a, b) => a.localeCompare(b));
+}
+function refrescarProvList() {
+    $('npProvList').innerHTML = proveedoresConocidos().map(p => `<option value="${esc(p)}">`).join('');
+}
+function mismoProv(a, b) { return norm(a) === norm(b) && norm(a) !== ''; }
+function notaNum(id) { return 'N° ' + id; }
+
+async function init() {
+    try {
+        await cargarTodo();
+    } catch (e) {
+        console.error(e);
+        ['npNotasList', 'npListasList', 'npCompList'].forEach(i => { $(i).innerHTML = MSG_TABLAS(e); });
+        return;
+    }
+    refrescarProvList();
+    renderTodo();
+}
+
+function renderTodo() {
+    const provs = proveedoresConocidos();
+    const mkProv = (sel, txt) => `<option value="">${txt}</option>` + provs.map(p => `<option value="${esc(p)}" ${p === sel ? 'selected' : ''}>${esc(p)}</option>`).join('');
+    const fp = $('npFProv'), fm = $('npFMarca'), cp = $('npCFProv');
+    const vp = fp.value, vm = fm.value, vc = cp.value;
+    fp.innerHTML = mkProv(vp, 'Todos los proveedores');
+    cp.innerHTML = mkProv(vc, 'Todos los proveedores');
+    fm.innerHTML = marcaOpts(vm, 'Todas las marcas');
+    NP.renderNotas(); NP.renderListas(); NP.renderComps();
+}
+
+NP.tab = function (t) {
+    NP.tabActual = t;
+    document.querySelectorAll('.np-tab').forEach(b => b.classList.toggle('active', b.dataset.nptab === t));
+    $('npPaneNotas').classList.toggle('np-hide', t !== 'notas');
+    $('npPaneListas').classList.toggle('np-hide', t !== 'listas');
+    $('npPaneComp').classList.toggle('np-hide', t !== 'comp');
+};
+NP.cerrar = id => { $(id).classList.remove('show'); };
+const abrir = id => { $(id).classList.add('show'); const b = $(id).querySelector('.np-box'); if (b) $(id).scrollTop = 0; };
+
+/* ---------------- LISTADO DE NOTAS ---------------- */
+NP.renderNotas = function () {
+    const fp = $('npFProv').value, fm = $('npFMarca').value, fe = $('npFEstado').value;
+    const lista = NP.notas.filter(n => (!fp || mismoProv(n.proveedor, fp)) && (!fm || String(n.marca_id) === fm) && (!fe || n.estado === fe));
+    const cont = $('npNotasList');
+    if (!lista.length) {
+        $('npNotasResumen').textContent = '';
+        cont.innerHTML = '<p style="color:#777;">No hay notas de pedido' + (NP.notas.length ? ' con esos filtros.' : ' todavía. Creá la primera con "➕ Nueva nota de pedido".') + '</p>';
+        return;
+    }
+    const total = lista.filter(n => n.estado !== 'cancelada').reduce((a, n) => a + Number(n.total || 0), 0);
+    $('npNotasResumen').innerHTML = `${lista.length} nota(s) · Total sin canceladas: <b>${money(total)}</b>`;
+    cont.innerHTML = lista.map(n => {
+        const items = Array.isArray(n.items) ? n.items : [];
+        const comps = Array.isArray(n.compensaciones) ? n.compensaciones : [];
+        const extras = [];
+        if (Number(n.desc_general_pct) > 0 || Number(n.desc_general_monto) > 0) {
+            extras.push('Desc. general ' + [Number(n.desc_general_pct) > 0 ? n.desc_general_pct + '%' : '', Number(n.desc_general_monto) > 0 ? money(n.desc_general_monto) : ''].filter(Boolean).join(' + '));
+        }
+        if (items.some(i => Number(i.descVal) > 0)) extras.push('con descuentos por producto');
+        if (items.some(i => Number(i.bonif) > 0)) extras.push('con unidades sin cargo');
+        if (comps.length) extras.push(comps.length + ' compensación(es)');
+        const nuevos = items.filter(i => !i.productoId).length;
+        const est = Object.keys(ESTADOS).map(k => `<option value="${k}" ${k === n.estado ? 'selected' : ''}>${ESTADOS[k]}</option>`).join('');
+        return `<div class="np-card">
+          <div class="np-card-top"><b>${notaNum(n.id)} · ${esc(n.proveedor)} — ${esc(n.marca_nombre || '')}</b><span class="np-badge b-${esc(n.estado)}">${esc(ESTADOS[n.estado] || n.estado)}</span></div>
+          <div class="np-meta">${fmtFecha(n.fecha)} · ${items.length} producto(s)${nuevos ? ` (${nuevos} nuevo(s) fuera del catálogo)` : ''}</div>
+          ${extras.length ? `<div class="np-meta">${esc(extras.join(' · '))}</div>` : ''}
+          <div class="np-total">${money(n.total)}</div>
+          <div class="np-actions">
+            <select onchange="NP.cambiarEstado(${n.id},this.value)" ${n.estado === 'cancelada' ? 'disabled' : ''}>${est}</select>
+            ${n.estado !== 'cancelada' ? `<button class="np-btn np-btn-sm" onclick="NP.editarNota(${n.id})">✏️ Editar</button>` : ''}
+            <button class="np-btn np-btn-sm" onclick="NP.pdf(${n.id})">📄 PDF</button>
+            <button class="np-btn np-btn-sm" onclick="NP.copiar(${n.id})">📋 Copiar texto</button>
+            <button class="np-btn np-btn-sm np-btn-danger" onclick="NP.borrarNota(${n.id})">🗑</button>
+          </div></div>`;
+    }).join('');
+};
+
+NP.cambiarEstado = async function (id, estado) {
+    const n = NP.notas.find(x => x.id === id); if (!n) return;
+    if (estado === 'cancelada') {
+        if (!confirm('¿Cancelar esta nota? Las compensaciones que tenía aplicadas vuelven a quedar pendientes. Una nota cancelada ya no se puede reactivar.')) { NP.renderNotas(); return; }
+        await liberarComps(id);
+    }
+    const { error } = await supabase.from('notas_pedido_proveedor').update({ estado, updated_at: new Date().toISOString() }).eq('id', id);
+    if (error) { alert('No se pudo cambiar el estado: ' + error.message); NP.renderNotas(); return; }
+    await cargarTodo(); renderTodo();
+    toast('Estado actualizado');
+};
+
+async function liberarComps(notaId) {
+    const { error } = await supabase.from('compensaciones_proveedor').update({ estado: 'pendiente', nota_aplicada_id: null, aplicada_at: null }).eq('nota_aplicada_id', notaId);
+    if (error) throw error;
+}
+
+NP.borrarNota = async function (id) {
+    if (!confirm('¿Eliminar esta nota de pedido? Las compensaciones aplicadas vuelven a quedar pendientes.')) return;
+    try {
+        await liberarComps(id);
+        const { error } = await supabase.from('notas_pedido_proveedor').delete().eq('id', id);
+        if (error) throw error;
+        await cargarTodo(); renderTodo(); toast('Nota eliminada');
+    } catch (e) { alert('No se pudo eliminar: ' + e.message); }
+};
+
+/* ---------------- LISTAS DE PRECIOS ---------------- */
+NP.renderListas = function () {
+    const cont = $('npListasList');
+    if (!NP.listas.length) { cont.innerHTML = '<p style="color:#777;">Todavía no cargaste listas de precios. Usá "📂 Cargar lista(s) de precios".</p>'; return; }
+    const porProv = {};
+    NP.listas.forEach(l => { (porProv[l.proveedor] = porProv[l.proveedor] || []).push(l); });
+    cont.innerHTML = Object.keys(porProv).sort((a, b) => a.localeCompare(b)).map(p => `
+      <h3 style="margin:14px 0 6px;">${esc(p)}</h3>` + porProv[p].map(l => `
+      <div class="np-card">
+        <div class="np-card-top"><b>${esc(l.nombre)}</b><span class="np-badge b-lista">${esc(l.marca_nombre || 'Varias marcas')}</span></div>
+        <div class="np-meta">${(l.items || []).length} producto(s) · cargada el ${fmtFecha(l.created_at)}${l.archivo ? ' · ' + esc(l.archivo) : ''}</div>
+        <div class="np-actions">
+          <button class="np-btn np-btn-sm" onclick="NP.verListaAbrir(${l.id})">👁 Ver productos</button>
+          <button class="np-btn np-btn-sm np-btn-primary" onclick="NP.abrirNota(null,${l.id})">📦 Nueva nota con esta lista</button>
+          <button class="np-btn np-btn-sm np-btn-danger" onclick="NP.borrarLista(${l.id})">🗑 Eliminar</button>
+        </div></div>`).join('')).join('');
+};
+
+NP.borrarLista = async function (id) {
+    if (!confirm('¿Eliminar esta lista de precios? Las notas de pedido ya guardadas no se modifican.')) return;
+    const { error } = await supabase.from('listas_precios_proveedor').delete().eq('id', id);
+    if (error) { alert('No se pudo eliminar: ' + error.message); return; }
+    await cargarTodo(); renderTodo(); toast('Lista eliminada');
+};
+
+NP.verListaAbrir = function (id) {
+    NP.verLista = NP.listas.find(l => l.id === id); if (!NP.verLista) return;
+    $('npLTitulo').textContent = `${NP.verLista.proveedor} — ${NP.verLista.nombre}`;
+    $('npLBuscar').value = '';
+    NP.verListaFiltrar(); abrir('npModalLista');
+};
+NP.verListaFiltrar = function () {
+    const l = NP.verLista; if (!l) return;
+    const toks = norm($('npLBuscar').value).split(' ').filter(Boolean);
+    const items = (l.items || []).filter(it => toks.every(t => it._n.includes(t)));
+    const shown = items.slice(0, 300);
+    $('npLBody').innerHTML = `<p class="np-muted">${items.length} producto(s)${items.length > 300 ? ' (se muestran los primeros 300, usá el buscador)' : ''}</p>
+      <table class="np-table"><tr><th>Cód.</th><th>Producto</th><th>Marca</th><th class="r">Precio</th></tr>` +
+        shown.map(it => `<tr><td>${esc(it.c || '')}</td><td>${esc(it.n)}</td><td>${esc(it.m || '')}</td><td class="r">${money(it.p)}</td></tr>`).join('') + '</table>';
+};
+
+/* ---------------- CARGA DE ARCHIVOS ---------------- */
+NP.abrirUpload = function () {
+    NP.files = [];
+    $('npUProv').value = ''; $('npUFiles').value = ''; $('npUPaste').value = '';
+    renderUpload(); abrir('npModalUpload');
+};
+
+function marcaPorTexto(txt) {
+    const t = norm(txt); if (!t) return '';
+    const hit = NP.marcas.filter(m => norm(m.nombre).length >= 3 && (' ' + t + ' ').includes(' ' + norm(m.nombre) + ' '));
+    return hit.length === 1 ? String(hit[0].id) : '';
+}
+
+NP.upFiles = async function (input) {
+    for (const f of Array.from(input.files || [])) {
+        try {
+            const sheets = await leerArchivo(f);
+            if (!sheets.length) { toast(`"${f.name}" no tiene datos`); continue; }
+            addArchivo(f.name, sheets);
+        } catch (e) { alert(`No se pudo leer "${f.name}": ${e.message}`); }
+    }
+    input.value = '';
+    renderUpload();
+};
+NP.upPegado = function () {
+    const rows = parsePegado($('npUPaste').value);
+    if (!rows.length) { toast('Pegá primero el texto de la lista'); return; }
+    addArchivo('Texto pegado', [{ name: 'Texto', rows }]);
+    $('npUPaste').value = '';
+    renderUpload();
+};
+function addArchivo(nombre, sheets) {
+    const f = { id: uid(), archivo: nombre, nombre: nombre.replace(/\.[^.]+$/, ''), sheets, sheet: 0, marcaId: marcaPorTexto(nombre) };
+    f.map = adivinarColumnas(sheets[0].rows);
+    NP.files.push(f);
+}
+function colLabel(f, j) {
+    const rows = f.sheets[f.sheet].rows, h = f.map.hdr >= 0 ? rows[f.map.hdr] : null;
+    const t = h && h[j] !== '' && h[j] != null ? ' · ' + String(h[j]).slice(0, 24) : '';
+    return `${letra(j)}${t}`;
+}
+function colOpts(f, sel, vacio) {
+    const rows = f.sheets[f.sheet].rows;
+    const ncol = Math.max(1, ...rows.slice(0, 40).map(r => r.length));
+    let o = vacio ? `<option value="-1">${vacio}</option>` : '<option value="-1">— elegir —</option>';
+    for (let j = 0; j < ncol; j++) o += `<option value="${j}" ${j === sel ? 'selected' : ''}>${esc(colLabel(f, j))}</option>`;
+    return o;
+}
+function renderUpload() {
+    const cont = $('npUFilesList');
+    cont.innerHTML = NP.files.map(f => {
+        const rows = f.sheets[f.sheet].rows, items = filasAItems(rows, f.map);
+        return `<div class="np-file" id="npf-${f.id}">
+          <div class="np-card-top"><b>📄 ${esc(f.archivo)}</b><button class="np-btn np-btn-sm np-btn-danger" onclick="NP.upQuitar('${f.id}')">Quitar</button></div>
+          <div class="np-row">
+            <label class="np-f np-grow">Nombre de la lista <input type="text" value="${esc(f.nombre)}" onchange="NP.upSet('${f.id}','nombre',this.value)"></label>
+            <label class="np-f np-grow">Marca <select onchange="NP.upSet('${f.id}','marcaId',this.value)">${marcaOpts(f.marcaId, 'Varias marcas / no especificada')}</select></label>
+            ${f.sheets.length > 1 ? `<label class="np-f">Hoja <select onchange="NP.upHoja('${f.id}',this.value)">${f.sheets.map((s, i) => `<option value="${i}" ${i === f.sheet ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+          </div>
+          <div class="np-row">
+            <label class="np-f">Fila de títulos (0 = no hay) <input type="number" min="0" value="${f.map.hdr + 1}" onchange="NP.upSetMap('${f.id}','hdr',(parseInt(this.value,10)||0)-1)"></label>
+            <label class="np-f np-grow">Descripción <select onchange="NP.upSetMap('${f.id}','cDesc',+this.value)">${colOpts(f, f.map.cDesc)}</select></label>
+            <label class="np-f np-grow">Precio <select onchange="NP.upSetMap('${f.id}','cPrecio',+this.value)">${colOpts(f, f.map.cPrecio)}</select></label>
+            <label class="np-f np-grow">Código (opcional) <select onchange="NP.upSetMap('${f.id}','cCod',+this.value)">${colOpts(f, f.map.cCod, '— ninguno —')}</select></label>
+            <label class="np-f np-grow">Marca (opcional) <select onchange="NP.upSetMap('${f.id}','cMarca',+this.value)">${colOpts(f, f.map.cMarca, '— ninguna —')}</select></label>
+          </div>
+          <div class="${items.length ? 'np-muted' : ''}" style="${items.length ? '' : 'color:#b91c1c;font-size:13px;'}">${items.length ? `✅ ${items.length} producto(s) detectados. Vista previa:` : '⚠️ No se detectaron productos. Ajustá la fila de títulos y las columnas.'}</div>
+          ${items.length ? `<div style="overflow-x:auto"><table class="np-prev"><tr><th>Cód.</th><th>Producto</th><th>Marca</th><th>Precio</th></tr>${items.slice(0, 5).map(it => `<tr><td>${esc(it.c || '')}</td><td>${esc(it.n)}</td><td>${esc(it.m || '')}</td><td>${money(it.p)}</td></tr>`).join('')}</table></div>` : ''}
+        </div>`;
+    }).join('');
+    const tot = NP.files.reduce((a, f) => a + filasAItems(f.sheets[f.sheet].rows, f.map).length, 0);
+    $('npUResumen').textContent = NP.files.length ? `${NP.files.length} lista(s) · ${tot} productos en total` : '';
+}
+const upF = id => NP.files.find(f => f.id === id);
+NP.upQuitar = id => { NP.files = NP.files.filter(f => f.id !== id); renderUpload(); };
+NP.upSet = (id, k, v) => { const f = upF(id); if (f) f[k] = v; };
+NP.upSetMap = (id, k, v) => { const f = upF(id); if (f) { f.map[k] = v; renderUpload(); } };
+NP.upHoja = (id, i) => { const f = upF(id); if (f) { f.sheet = +i; f.map = adivinarColumnas(f.sheets[f.sheet].rows); renderUpload(); } };
+
+NP.upGuardar = async function () {
+    const prov = $('npUProv').value.trim();
+    if (!prov) { alert('Indicá el proveedor.'); return; }
+    if (!NP.files.length) { alert('Agregá al menos un archivo o texto pegado.'); return; }
+    const filas = [];
+    for (const f of NP.files) {
+        const items = filasAItems(f.sheets[f.sheet].rows, f.map);
+        if (!items.length) { alert(`La lista "${f.nombre}" no tiene productos válidos. Revisá las columnas.`); return; }
+        filas.push({
+            proveedor: prov, marca_id: f.marcaId ? Number(f.marcaId) : null, marca_nombre: f.marcaId ? nombreMarca(f.marcaId) : null,
+            nombre: f.nombre.trim() || f.archivo, archivo: f.archivo, items, cant_items: items.length
+        });
+    }
+    const btn = $('npUGuardar'); btn.disabled = true;
+    try {
+        const { error } = await supabase.from('listas_precios_proveedor').insert(filas);
+        if (error) throw error;
+        await cargarTodo(); refrescarProvList(); renderTodo();
+        NP.cerrar('npModalUpload'); NP.tab('listas');
+        toast(`✅ ${filas.length} lista(s) guardada(s)`);
+    } catch (e) { alert('No se pudieron guardar las listas: ' + e.message); }
+    finally { btn.disabled = false; }
+};
+
+/* ---------------- NOTA DE PEDIDO (modal) ---------------- */
+function compFormHtml(p) {
+    return `
+      <label class="np-f np-grow" style="flex-basis:100%">Concepto <input type="text" id="${p}Concepto" placeholder="Ej: 2 shampoo no enviados / factura con precio de más"></label>
+      <label class="np-f np-grow">Tipo <select id="${p}Tipo"><option value="a_favor_nuestro">${TIPOS_COMP.a_favor_nuestro}</option><option value="a_favor_proveedor">${TIPOS_COMP.a_favor_proveedor}</option></select></label>
+      <label class="np-f">Cantidad <input type="number" id="${p}Cant" value="1" min="0" step="any" inputmode="decimal" oninput="NP.compCalc('${p}')"></label>
+      <label class="np-f">Valor unitario ($) <input type="number" id="${p}Unit" min="0" step="any" inputmode="decimal" oninput="NP.compCalc('${p}')"></label>
+      <label class="np-f">Monto total ($) <input type="number" id="${p}Monto" min="0" step="any" inputmode="decimal"></label>
+      <label class="np-f np-grow">Pedido anterior de origen <select id="${p}Origen"></select></label>
+      ${p === 'npCF' ? '<button class="np-btn np-btn-primary" type="button" onclick="NP.addCompNota()">Agregar</button>' : ''}`;
+}
+NP.compCalc = function (p) {
+    const c = Number($(p + 'Cant').value) || 0, u = Number($(p + 'Unit').value) || 0;
+    if (u > 0) $(p + 'Monto').value = r2(c * u);
+};
+function fillOrigen(p, prov, excluirId) {
+    const notas = NP.notas.filter(n => mismoProv(n.proveedor, prov) && n.id !== excluirId && n.estado !== 'cancelada');
+    $(p + 'Origen').innerHTML = '<option value="">— ninguno / no aplica —</option>' +
+        notas.map(n => `<option value="${n.id}">${notaNum(n.id)} · ${fmtFecha(n.fecha)} · ${esc(n.marca_nombre || '')}</option>`).join('');
+}
+function leerCompForm(p) {
+    const concepto = $(p + 'Concepto').value.trim(), monto = r2($(p + 'Monto').value);
+    if (!concepto) { alert('Escribí el concepto de la compensación.'); return null; }
+    if (!(monto > 0)) { alert('Indicá un monto mayor a 0.'); return null; }
+    return {
+        concepto, tipo: $(p + 'Tipo').value, cantidad: Number($(p + 'Cant').value) || 1,
+        montoUnit: Number($(p + 'Unit').value) || 0, monto, notaOrigenId: $(p + 'Origen').value ? Number($(p + 'Origen').value) : null
+    };
+}
+const compDeFila = r => ({
+    compId: r.id, concepto: r.concepto, tipo: r.tipo, cantidad: Number(r.cantidad) || 1, montoUnit: Number(r.monto_unitario) || 0,
+    monto: Number(r.monto) || 0, notaOrigenId: r.nota_origen_id, enNota: !!r.en_nota, marcaId: r.marca_id
+});
+
+NP.abrirNota = async function (id, listaId) {
+    try { await cargarCatalogo(true); } catch (e) { alert('No se pudo cargar tu catálogo de productos: ' + e.message); NP.catalogo = []; }
+    NP.catIdx = {}; (NP.catalogo || []).forEach(p => { if (!NP.catIdx[p._n]) NP.catIdx[p._n] = p; });
+    let n;
+    if (id) {
+        const s = NP.notas.find(x => x.id === id); if (!s) return;
+        const { data, error } = await supabase.from('compensaciones_proveedor').select('*').eq('nota_aplicada_id', id);
+        if (error) { alert('No se pudieron leer las compensaciones: ' + error.message); return; }
+        n = {
+            id, fecha: s.fecha || hoy(), proveedor: s.proveedor, marcaId: s.marca_id ? String(s.marca_id) : '',
+            listaIds: Array.isArray(s.lista_ids) ? s.lista_ids.filter(i => NP.listas.some(l => l.id === i)) : [],
+            items: (s.items || []).map(it => ({ ...it, key: uid(), descTipo: it.descTipo || 'pct', descVal: it.descVal || 0, bonif: it.bonif || 0, fuente: 'guardado' })),
+            descPct: Number(s.desc_general_pct) || 0, descMonto: Number(s.desc_general_monto) || 0,
+            comps: (data || []).map(compDeFila), origComps: (data || []).map(compDeFila), estado: s.estado, obs: s.observaciones || ''
+        };
+    } else {
+        n = { id: null, fecha: hoy(), proveedor: '', marcaId: '', listaIds: [], items: [], descPct: 0, descMonto: 0, comps: [], origComps: [], estado: 'borrador', obs: '' };
+        if (listaId) {
+            const l = NP.listas.find(x => x.id === listaId);
+            if (l) { n.proveedor = l.proveedor; n.marcaId = l.marca_id ? String(l.marca_id) : ''; n.listaIds = [l.id]; }
+        }
+    }
+    NP.nota = n;
+    $('npNTitulo').textContent = id ? `✏️ Editar nota de pedido ${notaNum(id)}` : '📦 Nueva nota de pedido';
+    $('npNFecha').value = n.fecha; $('npNProv').value = n.proveedor;
+    $('npNMarca').innerHTML = marcaOpts(n.marcaId, '— Elegí la marca —');
+    $('npNEstado').value = n.estado === 'cancelada' ? 'borrador' : n.estado;
+    $('npNDescPct').value = n.descPct; $('npNDescMonto').value = n.descMonto; $('npNObs').value = n.obs;
+    $('npNBuscar').value = ''; $('npNResultados').innerHTML = ''; $('npNOtrasMarcas').checked = false;
+    $('npNManual').classList.add('np-hide'); $('npNCompForm').classList.add('np-hide');
+    $('npNCompForm').innerHTML = compFormHtml('npCF');
+    if (!id) autoListas();
+    renderListasChk(); renderLineas(); renderComps(); NP.recalc();
+    abrir('npModalNota');
+};
+NP.editarNota = id => NP.abrirNota(id);
+
+NP.cerrarNota = function () {
+    const n = NP.nota;
+    if (n && (n.items.length || n.comps.length) && !confirm('¿Cerrar sin guardar los cambios?')) return;
+    NP.nota = null; NP.cerrar('npModalNota');
+};
+
+function listasCandidatas() {
+    const n = NP.nota;
+    return NP.listas.filter(l => mismoProv(l.proveedor, n.proveedor) && (!l.marca_id || !n.marcaId || String(l.marca_id) === String(n.marcaId)));
+}
+function autoListas() { NP.nota.listaIds = listasCandidatas().map(l => l.id); }
+function renderListasChk() {
+    const n = NP.nota, c = listasCandidatas();
+    $('npNListas').innerHTML = c.length ? c.map(l => `<label class="np-chk"><input type="checkbox" ${n.listaIds.includes(l.id) ? 'checked' : ''} onchange="NP.toggleLista(${l.id},this.checked)"> ${esc(l.nombre)} <span class="np-muted">(${(l.items || []).length})</span></label>`).join('')
+        : `<span class="np-muted">${n.proveedor ? 'No hay listas cargadas para este proveedor/marca. Podés usar sólo tu catálogo o agregar productos manualmente.' : 'Elegí el proveedor para ver sus listas.'}</span>`;
+}
+NP.toggleLista = function (id, on) {
+    const n = NP.nota; n.listaIds = n.listaIds.filter(x => x !== id); if (on) n.listaIds.push(id); NP.buscar();
+};
+NP.cambioProv = function () {
+    const n = NP.nota; n.proveedor = $('npNProv').value.trim(); autoListas(); renderListasChk(); renderComps(); NP.buscar();
+};
+NP.cambioMarca = function () {
+    const n = NP.nota; n.marcaId = $('npNMarca').value; autoListas(); renderListasChk(); renderComps(); NP.buscar();
+};
+
+/* --- búsqueda de productos --- */
+NP.buscarDebounce = function () { clearTimeout(NP._t); NP._t = setTimeout(NP.buscar, 180); };
+function yaEnPedido(r) {
+    return NP.nota.items.find(it => (r.prod && it.productoId === r.prod.id) || (!r.prod && !it.productoId && norm(it.nombre) === norm(r.nombre)));
+}
+NP.buscar = function () {
+    const n = NP.nota; if (!n) return;
+    const box = $('npNResultados'), q = norm($('npNBuscar').value);
+    if (!q) { box.innerHTML = ''; NP.results = []; return; }
+    const toks = q.split(' '), otras = $('npNOtrasMarcas').checked, mn = norm(nombreMarca(n.marcaId));
+    const res = [];
+    const listas = NP.listas.filter(l => n.listaIds.includes(l.id));
+    outer: for (const l of listas) {
+        for (const it of (l.items || [])) {
+            if (!toks.every(t => it._n.includes(t))) continue;
+            if (!otras && mn && it.m) { const mm = norm(it.m); if (!(mm.includes(mn) || mn.includes(mm))) continue; }
+            res.push({ src: 'lista', nombre: it.n, codigo: it.c || '', precio: it.p, listaId: l.id, listaNombre: l.nombre, prod: NP.catIdx[it._n] || null });
+            if (res.length >= 60) break outer;
+        }
+    }
+    const vistos = new Set(res.filter(r => r.prod).map(r => r.prod.id));
+    for (const p of (NP.catalogo || [])) {
+        if (res.length >= 80) break;
+        if (!otras && n.marcaId && String(p.categoria_id) !== String(n.marcaId)) continue;
+        if (vistos.has(p.id) || !toks.every(t => p._n.includes(t))) continue;
+        res.push({ src: 'catalogo', nombre: p.nombre, codigo: '', precio: Number(p.costo) || 0, prod: p });
+    }
+    NP.results = res;
+    box.innerHTML = res.length ? res.map((r, i) => {
+        const ya = yaEnPedido(r);
+        return `<div class="np-res" onclick="NP.addRes(${i})">
+          <div><b>${esc(r.nombre)}</b><br><small>${r.src === 'lista' ? esc(r.listaNombre) + (r.codigo ? ' · cód. ' + esc(r.codigo) : '') : 'Tu catálogo' + (r.prod && r.prod.stock != null ? ' · stock ' + esc(r.prod.stock) : '')}</small></div>
+          <div style="text-align:right;white-space:nowrap">${ya ? '<span class="np-badge b-recibida">✓ en el pedido</span> ' : ''}${r.prod ? '<span class="np-badge b-cat">Catálogo</span>' : '<span class="np-badge b-nuevo">Nuevo</span>'}<br>${r.precio > 0 ? money(r.precio) : '<small>sin precio</small>'}</div></div>`;
+    }).join('') : '<div class="np-res" style="cursor:default"><span class="np-muted">Sin resultados. Probá con otra palabra, tildá "otras marcas" o agregalo manualmente.</span></div>';
+};
+NP.addRes = function (i) {
+    const r = NP.results[i]; if (!r) return;
+    const ya = yaEnPedido(r);
+    if (ya) { ya.cantidad = (Number(ya.cantidad) || 0) + 1; toast('Ya estaba en el pedido: sumé 1 unidad'); }
+    else {
+        NP.nota.items.push({
+            key: uid(), productoId: r.prod ? r.prod.id : null, nombre: r.nombre, codigo: r.codigo || null, cantidad: 1, bonif: 0,
+            precioLista: r.precio, descTipo: 'pct', descVal: 0, fuente: r.src, listaId: r.listaId || null
+        });
+        toast('Producto agregado');
+    }
+    renderLineas(); NP.recalc(); NP.buscar();
+};
+NP.toggleManual = function () { $('npNManual').classList.toggle('np-hide'); };
+NP.addManual = function () {
+    const nombre = $('npNManNombre').value.trim(), precio = Number($('npNManPrecio').value) || 0;
+    if (!nombre) { alert('Escribí el nombre del producto.'); return; }
+    const ex = NP.catIdx[norm(nombre)] || null;
+    NP.nota.items.push({ key: uid(), productoId: ex ? ex.id : null, nombre, codigo: null, cantidad: 1, bonif: 0, precioLista: precio || (ex ? Number(ex.costo) || 0 : 0), descTipo: 'pct', descVal: 0, fuente: 'manual', listaId: null });
+    $('npNManNombre').value = ''; $('npNManPrecio').value = '';
+    renderLineas(); NP.recalc(); toast('Producto agregado');
+};
+
+/* --- líneas del pedido --- */
+function renderLineas() {
+    const n = NP.nota, cont = $('npNLineas');
+    $('npNCantItems').textContent = n.items.length ? `(${n.items.length})` : '';
+    if (!n.items.length) { cont.innerHTML = '<p class="np-muted">Todavía no agregaste productos. Buscá arriba por nombre.</p>'; return; }
+    cont.innerHTML = n.items.map(it => `
+      <div class="np-line" id="npl-${it.key}">
+        <div class="np-line-head">
+          <div><b>${esc(it.nombre)}</b> ${it.productoId ? '<span class="np-badge b-cat">Catálogo</span>' : '<span class="np-badge b-nuevo">Nuevo (no está en tu catálogo)</span>'}${it.codigo ? ` <small class="np-muted">cód. ${esc(it.codigo)}</small>` : ''}</div>
+          <button class="np-btn np-btn-sm np-btn-danger" onclick="NP.delItem('${it.key}')">✕</button>
+        </div>
+        <div class="np-line-grid">
+          <label>Cantidad<input type="number" min="0" step="any" inputmode="decimal" value="${it.cantidad}" oninput="NP.setItem('${it.key}','cantidad',this.value)"></label>
+          <label>Precio de lista<input type="number" min="0" step="any" inputmode="decimal" value="${it.precioLista}" oninput="NP.setItem('${it.key}','precioLista',this.value)"></label>
+          <label>Descuento por unidad<span class="np-dsc"><input type="number" min="0" step="any" inputmode="decimal" value="${it.descVal || 0}" oninput="NP.setItem('${it.key}','descVal',this.value)"><select onchange="NP.setItem('${it.key}','descTipo',this.value)"><option value="pct" ${it.descTipo !== 'monto' ? 'selected' : ''}>%</option><option value="monto" ${it.descTipo === 'monto' ? 'selected' : ''}>$</option></select></span></label>
+          <label>Unid. sin cargo<input type="number" min="0" step="any" inputmode="decimal" value="${it.bonif || 0}" oninput="NP.setItem('${it.key}','bonif',this.value)"></label>
+          <div class="np-out">Precio neto<b id="npl-neto-${it.key}">${money(netoUnit(it))}</b></div>
+          <div class="np-out">Subtotal<b id="npl-sub-${it.key}">${money(subLinea(it))}</b></div>
+        </div>
+      </div>`).join('');
+}
+NP.setItem = function (key, campo, val) {
+    const it = NP.nota.items.find(x => x.key === key); if (!it) return;
+    it[campo] = (campo === 'descTipo') ? val : (val === '' ? 0 : Number(val));
+    const a = $('npl-neto-' + key), b = $('npl-sub-' + key);
+    if (a) a.textContent = money(netoUnit(it));
+    if (b) b.textContent = money(subLinea(it));
+    NP.recalc();
+};
+NP.delItem = function (key) {
+    NP.nota.items = NP.nota.items.filter(x => x.key !== key); renderLineas(); NP.recalc(); NP.buscar();
+};
+
+/* --- compensaciones dentro de la nota --- */
+function renderComps() {
+    const n = NP.nota; if (!n) return;
+    const pend = NP.comps.filter(c => c.estado === 'pendiente' && mismoProv(c.proveedor, n.proveedor) && (!c.marca_id || !n.marcaId || String(c.marca_id) === String(n.marcaId)) && !n.comps.some(x => x.compId === c.id));
+    $('npNPend').innerHTML = pend.length ? `<div class="np-hint" style="margin-top:0">⚠️ Este proveedor tiene compensaciones pendientes:</div>` + pend.map(c => `
+      <div class="np-comp pend"><div><b>${esc(c.concepto)}</b><br><small>${esc(TIPOS_COMP[c.tipo])}${c.nota_origen_id ? ' · origen ' + notaNum(c.nota_origen_id) : ''}${c.marca_nombre ? ' · ' + esc(c.marca_nombre) : ''}</small></div>
+      <div style="text-align:right;white-space:nowrap"><span class="${c.tipo === 'a_favor_nuestro' ? 'mm-neg' : 'mm-pos'}">${c.tipo === 'a_favor_nuestro' ? '−' : '+'}${money(c.monto)}</span><br><button class="np-btn np-btn-sm np-btn-primary" onclick="NP.aplicarPend(${c.id})">Aplicar a esta nota</button></div></div>`).join('') : '';
+    $('npNComps').innerHTML = n.comps.map((c, i) => `
+      <div class="np-comp"><div><b>${esc(c.concepto)}</b><br><small>${esc(TIPOS_COMP[c.tipo])}${c.notaOrigenId ? ' · origen ' + notaNum(c.notaOrigenId) : ''}</small></div>
+      <div style="text-align:right;white-space:nowrap"><span class="${c.tipo === 'a_favor_nuestro' ? 'mm-neg' : 'mm-pos'}">${c.tipo === 'a_favor_nuestro' ? '−' : '+'}${money(c.monto)}</span><br><button class="np-btn np-btn-sm np-btn-danger" onclick="NP.quitarComp(${i})">Quitar</button></div></div>`).join('');
+}
+NP.aplicarPend = function (id) {
+    const r = NP.comps.find(c => c.id === id); if (!r) return;
+    const c = compDeFila(r); c.aplicarNuevo = true; NP.nota.comps.push(c); renderComps(); NP.recalc();
+};
+NP.quitarComp = function (i) { NP.nota.comps.splice(i, 1); renderComps(); NP.recalc(); };
+NP.toggleCompForm = function () {
+    const f = $('npNCompForm'); f.classList.toggle('np-hide');
+    if (!f.classList.contains('np-hide')) fillOrigen('npCF', NP.nota.proveedor, NP.nota.id);
+};
+NP.addCompNota = function () {
+    const c = leerCompForm('npCF'); if (!c) return;
+    NP.nota.comps.push({ compId: null, enNota: true, ...c });
+    $('npCFConcepto').value = ''; $('npCFUnit').value = ''; $('npCFMonto').value = ''; $('npCFCant').value = 1;
+    $('npNCompForm').classList.add('np-hide'); renderComps(); NP.recalc();
+};
+
+NP.recalc = function () {
+    const n = NP.nota; if (!n) return;
+    n.descPct = Number($('npNDescPct').value) || 0; n.descMonto = Number($('npNDescMonto').value) || 0;
+    const t = calc(n);
+    const fila = (l, v, cls) => `<div class="np-trow ${cls || ''}"><span>${l}</span><span>${v}</span></div>`;
+    const credito = r2(n.comps.filter(c => c.tipo === 'a_favor_nuestro').reduce((a, c) => a + Number(c.monto || 0), 0));
+    const debito = r2(n.comps.filter(c => c.tipo === 'a_favor_proveedor').reduce((a, c) => a + Number(c.monto || 0), 0));
+    $('npNTotales').innerHTML =
+        fila('Subtotal a precio de lista', money(t.bruto)) +
+        (t.dItems > 0 ? fila('Descuentos por producto / unidades sin cargo', '−' + money(t.dItems)) : '') +
+        fila('Subtotal neto', money(t.sub)) +
+        (t.dGen > 0 ? fila('Descuento general', '−' + money(t.dGen)) : '') +
+        (credito > 0 ? fila('Compensaciones: nos deben', '−' + money(credito)) : '') +
+        (debito > 0 ? fila('Compensaciones: les debemos', '+' + money(debito)) : '') +
+        fila('TOTAL DE LA NOTA', money(t.total), 'big');
+};
+
+NP.guardarNota = async function () {
+    const n = NP.nota; if (!n) return;
+    n.fecha = $('npNFecha').value; n.proveedor = $('npNProv').value.trim(); n.marcaId = $('npNMarca').value;
+    n.estado = $('npNEstado').value; n.obs = $('npNObs').value.trim(); NP.recalc();
+    if (!n.proveedor) { alert('Indicá el proveedor.'); return; }
+    if (!n.marcaId) { alert('Elegí la marca: cada nota de pedido es de una sola marca.'); return; }
+    if (!n.fecha) { alert('Indicá la fecha.'); return; }
+    if (!n.items.length) { alert('Agregá al menos un producto.'); return; }
+    if (n.items.some(it => !(Number(it.cantidad) > 0))) { alert('Todos los productos deben tener una cantidad mayor a 0.'); return; }
+    const t = calc(n);
+    if (t.total < 0 && !confirm('El total de la nota es negativo (las compensaciones superan al pedido). ¿Guardar igual?')) return;
+
+    const marcaNom = nombreMarca(n.marcaId);
+    const payload = {
+        fecha: n.fecha, proveedor: n.proveedor, marca_id: Number(n.marcaId), marca_nombre: marcaNom, lista_ids: n.listaIds,
+        items: n.items.map(it => ({
+            productoId: it.productoId || null, nombre: it.nombre, codigo: it.codigo || null, cantidad: Number(it.cantidad), bonif: Number(it.bonif) || 0,
+            precioLista: Number(it.precioLista) || 0, descTipo: it.descTipo || 'pct', descVal: Number(it.descVal) || 0, precioNeto: netoUnit(it), subtotal: subLinea(it),
+            esNuevo: !it.productoId, listaId: it.listaId || null
+        })),
+        desc_general_pct: n.descPct, desc_general_monto: n.descMonto,
+        compensaciones: n.comps.map(c => ({ concepto: c.concepto, tipo: c.tipo, cantidad: c.cantidad, montoUnit: c.montoUnit, monto: c.monto, notaOrigenId: c.notaOrigenId || null })),
+        subtotal: t.sub, total: t.total, estado: n.estado, observaciones: n.obs, updated_at: new Date().toISOString()
+    };
+    const btn = $('npNGuardar'); btn.disabled = true;
+    let notaId = n.id;
+    try {
+        if (n.id) {
+            const { error } = await supabase.from('notas_pedido_proveedor').update(payload).eq('id', n.id);
+            if (error) throw error;
+        } else {
+            const { data, error } = await supabase.from('notas_pedido_proveedor').insert([payload]).select('id').single();
+            if (error) throw error;
+            notaId = data.id;
+        }
+    } catch (e) { btn.disabled = false; alert('No se pudo guardar la nota: ' + e.message); return; }
+
+    try {
+        const ahora = new Date().toISOString();
+        for (const c of n.comps) {
+            if (!c.compId) {
+                const { error } = await supabase.from('compensaciones_proveedor').insert([{
+                    proveedor: n.proveedor, marca_id: Number(n.marcaId), marca_nombre: marcaNom, concepto: c.concepto, tipo: c.tipo, cantidad: c.cantidad,
+                    monto_unitario: c.montoUnit, monto: c.monto, nota_origen_id: c.notaOrigenId || null, estado: 'aplicada', nota_aplicada_id: notaId, aplicada_at: ahora, en_nota: true
+                }]);
+                if (error) throw error;
+            } else if (c.aplicarNuevo) {
+                const { error } = await supabase.from('compensaciones_proveedor').update({ estado: 'aplicada', nota_aplicada_id: notaId, aplicada_at: ahora }).eq('id', c.compId);
+                if (error) throw error;
+            }
+        }
+        for (const o of n.origComps) {
+            if (n.comps.some(c => c.compId === o.compId)) continue;
+            const q = o.enNota
+                ? supabase.from('compensaciones_proveedor').delete().eq('id', o.compId)
+                : supabase.from('compensaciones_proveedor').update({ estado: 'pendiente', nota_aplicada_id: null, aplicada_at: null }).eq('id', o.compId);
+            const { error } = await q; if (error) throw error;
+        }
+    } catch (e) {
+        alert('La nota se guardó, pero hubo un problema al registrar las compensaciones: ' + e.message + '\nRevisá la pestaña Compensaciones.');
+    }
+    btn.disabled = false;
+    NP.nota = null; NP.cerrar('npModalNota');
+    await cargarTodo(); refrescarProvList(); renderTodo(); NP.tab('notas');
+    toast('✅ Nota de pedido guardada');
+};
+
+/* ---------------- PESTAÑA COMPENSACIONES ---------------- */
+NP.renderComps = function () {
+    const fe = $('npCFEstado').value, fp = $('npCFProv').value;
+    const lista = NP.comps.filter(c => (!fe || c.estado === fe) && (!fp || mismoProv(c.proveedor, fp)));
+    const cont = $('npCompList');
+    if (!lista.length) { cont.innerHTML = '<p style="color:#777;">No hay compensaciones con ese filtro.</p>'; return; }
+    const pendNeto = NP.comps.filter(c => c.estado === 'pendiente').reduce((a, c) => a + (c.tipo === 'a_favor_nuestro' ? -1 : 1) * Number(c.monto || 0), 0);
+    cont.innerHTML = `<div class="np-resumen">Saldo de pendientes (todos los proveedores): <b>${pendNeto <= 0 ? 'a nuestro favor ' + money(-pendNeto) : 'a favor de proveedores ' + money(pendNeto)}</b></div>` +
+        lista.map(c => `
+        <div class="np-card">
+          <div class="np-card-top"><b>${esc(c.concepto)}</b><span class="np-badge b-${esc(c.estado)}">${esc(c.estado)}</span></div>
+          <div class="np-meta">${esc(c.proveedor)}${c.marca_nombre ? ' — ' + esc(c.marca_nombre) : ''} · ${esc(TIPOS_COMP[c.tipo] || c.tipo)}</div>
+          <div class="np-meta">${Number(c.cantidad) !== 1 && Number(c.monto_unitario) > 0 ? `${c.cantidad} × ${money(c.monto_unitario)} · ` : ''}${fmtFecha(c.created_at)}${c.nota_origen_id ? ' · origen: pedido ' + notaNum(c.nota_origen_id) : ''}${c.nota_aplicada_id ? ' · aplicada en nota ' + notaNum(c.nota_aplicada_id) : ''}</div>
+          <div class="np-total">${c.tipo === 'a_favor_nuestro' ? '−' : '+'}${money(c.monto)}</div>
+          <div class="np-actions">
+            ${c.estado === 'pendiente' ? `<button class="np-btn np-btn-sm" onclick="NP.compEstado(${c.id},'anulada')">Anular</button>` : ''}
+            ${c.estado === 'anulada' ? `<button class="np-btn np-btn-sm" onclick="NP.compEstado(${c.id},'pendiente')">Reabrir</button>` : ''}
+            ${c.estado !== 'aplicada' ? `<button class="np-btn np-btn-sm np-btn-danger" onclick="NP.compBorrar(${c.id})">🗑 Eliminar</button>` : ''}
+          </div></div>`).join('');
+};
+NP.compEstado = async function (id, estado) {
+    const { error } = await supabase.from('compensaciones_proveedor').update({ estado }).eq('id', id);
+    if (error) { alert('No se pudo actualizar: ' + error.message); return; }
+    await cargarTodo(); renderTodo();
+};
+NP.compBorrar = async function (id) {
+    if (!confirm('¿Eliminar esta compensación?')) return;
+    const { error } = await supabase.from('compensaciones_proveedor').delete().eq('id', id);
+    if (error) { alert('No se pudo eliminar: ' + error.message); return; }
+    await cargarTodo(); renderTodo();
+};
+NP.abrirCompSolo = function () {
+    $('npCSProv').value = ''; $('npCSMarca').innerHTML = marcaOpts('', 'Todas / no especificada');
+    $('npCSForm').innerHTML = `<div class="np-row">${compFormHtml('npCS')}</div>`;
+    fillOrigen('npCS', ''); abrir('npModalComp');
+};
+NP.compSoloProv = function () { fillOrigen('npCS', $('npCSProv').value.trim()); };
+NP.guardarCompSolo = async function () {
+    const prov = $('npCSProv').value.trim();
+    if (!prov) { alert('Indicá el proveedor.'); return; }
+    const c = leerCompForm('npCS'); if (!c) return;
+    const marcaId = $('npCSMarca').value;
+    const { error } = await supabase.from('compensaciones_proveedor').insert([{
+        proveedor: prov, marca_id: marcaId ? Number(marcaId) : null, marca_nombre: marcaId ? nombreMarca(marcaId) : null, concepto: c.concepto, tipo: c.tipo,
+        cantidad: c.cantidad, monto_unitario: c.montoUnit, monto: c.monto, nota_origen_id: c.notaOrigenId, estado: 'pendiente', en_nota: false
+    }]);
+    if (error) { alert('No se pudo guardar: ' + error.message); return; }
+    NP.cerrar('npModalComp'); await cargarTodo(); refrescarProvList(); renderTodo(); NP.tab('comp');
+    toast('✅ Compensación registrada como pendiente');
+};
+
+/* ---------------- PDF y texto ---------------- */
+function descTxt(it) {
+    const v = Number(it.descVal) || 0; if (!v) return '-';
+    return it.descTipo === 'monto' ? money(v) : v + '%';
+}
+function totalesNota(n) {
+    return calc({ items: n.items || [], descPct: n.desc_general_pct, descMonto: n.desc_general_monto, comps: n.compensaciones || [] });
+}
+NP.pdf = function (id) {
+    const n = NP.notas.find(x => x.id === id); if (!n) return;
+    if (!window.jspdf) { alert('No se cargó la librería de PDF. Revisá tu conexión.'); return; }
+    const { jsPDF } = window.jspdf, doc = new jsPDF();
+    const items = n.items || [], comps = n.compensaciones || [], t = totalesNota(n);
+    doc.setFontSize(16); doc.text('NOTA DE PEDIDO ' + notaNum(n.id), 14, 16);
+    doc.setFontSize(10);
+    doc.text('Proveedor: ' + n.proveedor, 14, 24);
+    doc.text('Marca: ' + (n.marca_nombre || ''), 14, 30);
+    doc.text('Fecha: ' + fmtFecha(n.fecha), 14, 36);
+    doc.autoTable({
+        startY: 42,
+        head: [['Cód.', 'Producto', 'Cant.', 'Sin cargo', 'P. lista', 'Desc.', 'P. neto', 'Subtotal']],
+        body: items.map(it => [it.codigo || '', it.nombre, it.cantidad, it.bonif > 0 ? it.bonif : '-', money(it.precioLista), descTxt(it), money(it.precioNeto != null ? it.precioNeto : netoUnit(it)), money(it.subtotal != null ? it.subtotal : subLinea(it))]),
+        styles: { fontSize: 8 }, headStyles: { fillColor: [99, 102, 241] },
+        columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' } }
+    });
+    let y = doc.lastAutoTable.finalY + 6;
+    if (comps.length) {
+        doc.autoTable({
+            startY: y, head: [['Compensaciones', 'Tipo', 'Monto']],
+            body: comps.map(c => [c.concepto + (c.notaOrigenId ? ' (pedido ' + notaNum(c.notaOrigenId) + ')' : ''), c.tipo === 'a_favor_nuestro' ? 'A nuestro favor (resta)' : 'A favor del proveedor (suma)', (c.tipo === 'a_favor_nuestro' ? '-' : '+') + money(c.monto)]),
+            styles: { fontSize: 8 }, headStyles: { fillColor: [100, 116, 139] }, columnStyles: { 2: { halign: 'right' } }
+        });
+        y = doc.lastAutoTable.finalY + 6;
+    }
+    const filas = [['Subtotal a precio de lista', money(t.bruto)]];
+    if (t.dItems > 0) filas.push(['Descuentos por producto / sin cargo', '-' + money(t.dItems)]);
+    filas.push(['Subtotal neto', money(t.sub)]);
+    if (t.dGen > 0) filas.push(['Descuento general', '-' + money(t.dGen)]);
+    if (t.comp !== 0) filas.push(['Compensaciones', (t.comp < 0 ? '-' : '+') + money(Math.abs(t.comp))]);
+    filas.push(['TOTAL', money(t.total)]);
+    doc.autoTable({
+        startY: y, body: filas, theme: 'plain', styles: { fontSize: 10 }, tableWidth: 90, margin: { left: 106 },
+        columnStyles: { 1: { halign: 'right' } },
+        didParseCell: d => { if (d.row.index === filas.length - 1) d.cell.styles.fontStyle = 'bold'; }
+    });
+    if (n.observaciones) {
+        y = doc.lastAutoTable.finalY + 8;
+        doc.setFontSize(9); doc.text(doc.splitTextToSize('Observaciones: ' + n.observaciones, 180), 14, y);
+    }
+    doc.save(`Nota_Pedido_${n.id}_${String(n.proveedor).replace(/[^\w]+/g, '_')}.pdf`);
+};
+
+NP.copiar = async function (id) {
+    const n = NP.notas.find(x => x.id === id); if (!n) return;
+    const t = totalesNota(n), L = [];
+    L.push(`NOTA DE PEDIDO ${notaNum(n.id)}`, `Proveedor: ${n.proveedor}`, `Marca: ${n.marca_nombre || ''}`, `Fecha: ${fmtFecha(n.fecha)}`, '');
+    (n.items || []).forEach(it => {
+        L.push(`• ${it.cantidad} x ${it.nombre}${it.bonif > 0 ? ` (+${it.bonif} sin cargo)` : ''} — ${money(it.precioLista)}${Number(it.descVal) > 0 ? ' desc. ' + descTxt(it) : ''} = ${money(it.subtotal)}`);
+    });
+    L.push('');
+    if (t.dGen > 0) L.push(`Descuento general: -${money(t.dGen)}`);
+    (n.compensaciones || []).forEach(c => L.push(`Compensación: ${c.concepto} ${c.tipo === 'a_favor_nuestro' ? '-' : '+'}${money(c.monto)}`));
+    L.push(`TOTAL: ${money(t.total)}`);
+    if (n.observaciones) L.push('', n.observaciones);
+    const txt = L.join('\n');
+    try { await navigator.clipboard.writeText(txt); }
+    catch (e) { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+    toast('📋 Texto copiado, listo para pegar en WhatsApp o mail');
+};
+
+window.initNotasProvSection = init;
+})();
 </script>
 
 </body>

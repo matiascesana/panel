@@ -10193,12 +10193,31 @@ function renderSalesReportTable(container, data) {
     window.salesReportRenderedRows = data;
 
     let currentCategory = '';
+    let categoryTotal = 0;
+    let hasCategory = false;
+
+    // Fila de total al final de cada categoría (suma de "Vendido Total" de sus ítems)
+    const subtotalRowHtml = (catName, total) => `
+                <tr>
+                    <td style="background: #f4f6f7; font-weight: bold; text-align: right; padding: 8px 10px; border-bottom: 2px solid #bdc3c7; color: #2c3e50;">
+                        Total ${safeText(catName)}:
+                    </td>
+                    <td style="background: #f4f6f7; font-weight: bold; text-align: center; border-bottom: 2px solid #bdc3c7; color: #2c3e50;">${total}</td>
+                    <td style="background: #f4f6f7; border-bottom: 2px solid #bdc3c7;"></td>
+                </tr>
+            `;
     
     data.forEach((item, idx) => {
         const isLowStock = item.stock !== 'N/A' && item.stock < item.vendido;
 
         // 1. Fila de Encabezado de Categoría (si la categoría cambia)
         if (item.categoria !== currentCategory) {
+            // Cerrar la categoría anterior con su total
+            if (hasCategory) {
+                html += subtotalRowHtml(currentCategory, categoryTotal);
+            }
+            categoryTotal = 0;
+            hasCategory = true;
             currentCategory = item.categoria;
             
             // Fila especial para la categoría que ocupa 3 columnas (colspan="3")
@@ -10229,7 +10248,13 @@ function renderSalesReportTable(container, data) {
                 <td style="text-align:center; color:${isLowStock ? '#ff4d4f' : '#2ecc71'};">${item.stock}</td>
             </tr>
         `;
+        categoryTotal += Number(item.vendido) || 0;
     });
+
+    // Total de la última categoría
+    if (hasCategory) {
+        html += subtotalRowHtml(currentCategory, categoryTotal);
+    }
 
     // Cierra la tabla
     html += `
@@ -10368,11 +10393,25 @@ function exportSalesPDF() {
     // Preparar datos para AutoTable
     const finalData = [];
     let currentCategory = '';
+    let categoryTotal = 0;
+    let hasCategory = false;
+
+    // Fila de total al final de cada categoría
+    const pushSubtotal = (catName, total) => {
+        finalData.push([
+            { content: `Total ${catName}:`, styles: { halign: 'right', fontStyle: 'bold', fillColor: [244, 246, 247], textColor: [44, 62, 80] } },
+            { content: String(total), styles: { halign: 'center', fontStyle: 'bold', fillColor: [244, 246, 247], textColor: [44, 62, 80] } },
+            { content: '', styles: { fillColor: [244, 246, 247] } }
+        ]);
+    };
     
     // Agrupar y formatear los datos para el PDF
     data.forEach(item => {
         // Si la categoría cambia, inserta una fila de encabezado de categoría
         if (item.categoria !== currentCategory) {
+            if (hasCategory) pushSubtotal(currentCategory, categoryTotal);
+            categoryTotal = 0;
+            hasCategory = true;
             currentCategory = item.categoria;
             // Fila de encabezado de categoría (se extiende por las 3 columnas)
             finalData.push([{ 
@@ -10388,7 +10427,9 @@ function exportSalesPDF() {
         }
         // Fila de producto
         finalData.push([item.nombre, item.vendido, item.stock]);
+        categoryTotal += Number(item.vendido) || 0;
     });
+    if (hasCategory) pushSubtotal(currentCategory, categoryTotal);
 
 
     const headers = [

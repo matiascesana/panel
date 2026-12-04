@@ -11702,47 +11702,184 @@ function toggleCuentasGasto() {
 
 let currentPrepOrder = null;
 let prepItems = [];
+let prepSearchData = [];
+let prepSaving = false;
+let prepDB = {};              // Productos (tabla promociones) de las líneas del pedido, por id
+let prepOrigCombos = {};      // Combos que el pedido ya tenía consumidos al abrirlo
+let prepEstadoCombos = [];
+let prepDirty = false;        // Hay cambios de cantidades/productos sin guardar
+let prepStatusBase = '';
+let prepChecksQueue = Promise.resolve();
+
+function asegurarEstilosPrepPedido() {
+    if (document.getElementById('prepOrderStyles')) return;
+    const st = document.createElement('style');
+    st.id = 'prepOrderStyles';
+    st.textContent = `
+    .prep-qty input[type=number]::-webkit-outer-spin-button,
+    .prep-qty input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .prep-qty input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+    .prep-qty button:active { background: #cbd5e1 !important; }
+    #prepOrderModal input, #prepOrderModal button { touch-action: manipulation; }
+    `;
+    document.head.appendChild(st);
+}
+
+function prepPctGeneral() {
+    return currentPrepOrder ? (Number(currentPrepOrder._pctGeneral) || 0) : 0;
+}
+
+function prepSubtotalItem(it) {
+    return (Number(it.precio) || 0) * (Number(it.cantidad) || 0) * (1 - (parseFloat(it.descuento) || 0) / 100);
+}
+
+function prepCalcTotal() {
+    const sub = prepItems.reduce((acc, it) => acc + prepSubtotalItem(it), 0);
+    return sub * (1 - prepPctGeneral() / 100);
+}
+
+function prepIdValido(v) { return !(v === null || v === undefined || v === '' || v === 'VISITA_999'); }
+
+// Stock que puede tener este pedido = stock actual + lo que el pedido ya tenía reservado (igual que en "Editar")
+function prepStockBase(pr) {
+    const info = prepDB[String(pr.id)];
+    if (!info) return null;
+    const orig = (currentPrepOrder.productos || []).find(op => String(op.id) === String(pr.id));
+    return (Number(info.stock) || 0) + (orig ? (Number(orig.cantidad) || 0) : 0);
+}
+
+// Re-precio por cantidad (caja cerrada / promo), igual que "Editar"
+function prepReprice(pr, n) {
+    const info = prepDB[String(pr.id)];
+    if (!info) return;
+    const lineaOrig = (currentPrepOrder.productos || []).find(op => String(op.id) === String(pr.id));
+    const permitirPromo = !!pr.promo || !lineaOrig;
+    const pv = precioVigente(info, n, (lineaOrig && lineaOrig.promo) ? (Number(lineaOrig.cantidad) || 0) : 0, !permitirPromo);
+    pr.precio = pv.precio;
+    pr.promo = pv.promo;
+}
+
+function prepAplicarCombos() {
+    try {
+        const rr = aplicarCombos(prepItems, prepOrigCombos);
+        prepEstadoCombos = (rr && rr.estado) || [];
+    } catch (e) {
+        console.warn('Combos:', e);
+        prepEstadoCombos = [];
+    }
+}
 
 async function abrirPrepararPedido(pedidoId) {
     const { data: p, error } = await supabase.from('pedidos').select('*').eq('id', pedidoId).single();
-    if (error) return;
+    if (error || !p) return;
 
-    currentPrepOrder = p;
-    prepItems = Array.isArray(p.productos) ? [...p.productos] : JSON.parse(p.productos || "[]");
+    asegurarEstilosPrepPedido();
+
+    const original = Array.isArray(p.productos) ? p.productos : JSON.parse(p.productos || "[]");
+    currentPrepOrder = { ...p, productos: original };
+    // % de descuento general (incluye el implícito de pedidos viejos de la tienda)
+    currentPrepOrder._pctGeneral = descuentoPedidoInfo(currentPrepOrder).pctGeneral;
+    // Copia de trabajo: no tocamos el pedido original hasta guardar
+    prepItems = original.map(it => ({ ...it }));
+    prepDirty = false;
+
+    // Productos actuales (stock, precios, promos, cajas) para recalcular como en "Editar"
+    prepDB = {};
+    const ids = [...new Set(original.filter(it => prepIdValido(it.id)).map(it => it.id))];
+    if (ids.length > 0) {
+        const { data: prods } = await supabase.from('promociones').select('*').in('id', ids);
+        (prods || []).forEach(pr => { prepDB[String(pr.id)] = pr; });
+    }
+    await cargarCombos();
+    prepOrigCombos = mapaCombos(original);
+    prepAplicarCombos();
 
     // Verificar Pagos
     const pagos = Array.isArray(p.pagos) ? p.pagos : JSON.parse(p.pagos || "[]");
     const totalPagado = pagos.reduce((acc, pg) => acc + Number(pg.monto || 0), 0);
-    const statusText = totalPagado >= p.total ? "✅ PAGADO" : (totalPagado > 0 ? `⚠️ PARCIAL ($${totalPagado})` : "❌ SIN PAGO");
-    
-    document.getElementById('prepOrderPagoStatus').textContent = statusText;
+    prepStatusBase = totalPagado >= p.total ? "✅ PAGADO" : (totalPagado > 0 ? `⚠️ PARCIAL ($${totalPagado})` : "❌ SIN PAGO");
+
     document.getElementById('prepOrderTitle').textContent = `Pedido #${p.id} - ${p.cliente}`;
-    
+    document.getElementById('prepSearchInput').value = "";
+    document.getElementById('prepSearchResults').style.display = 'none';
+
     renderPrepList();
     document.getElementById('prepOrderModal').style.display = 'flex';
 }
 
 function renderPrepList() {
     const container = document.getElementById('prepProductList');
-    let totalAcumulado = 0;
+    const scrollTop = container.scrollTop;
 
-    container.innerHTML = prepItems.map((item, index) => {
-        const subtotal = item.precio * item.cantidad;
-        totalAcumulado += subtotal;
-        return `
-            <div style="display:flex; align-items:center; gap:10px; padding:10px; border-bottom:1px dotted #ccc; background:${item.check ? '#f0fdf4' : 'transparent'}">
-                <input type="checkbox" ${item.check ? 'checked' : ''} onchange="prepItems[${index}].check = this.checked; renderPrepList()" style="width:18px; height:18px;">
-                <div style="flex:1; font-size:0.9em;">
-                    <div style="font-weight:bold;">${item.nombre}</div>
-                    <div style="color:#666;">$${item.precio} u.</div>
+    const banner = (typeof bannerCombosHTML === 'function' && prepEstadoCombos.length)
+        ? bannerCombosHTML(prepEstadoCombos, 'window.__prepAddGift') : '';
+
+    if (prepItems.length === 0) {
+        container.innerHTML = banner + '<p style="color:#888; text-align:center; padding:20px;">El pedido no tiene productos.</p>';
+    } else {
+        container.innerHTML = banner + prepItems.map((item, index) => {
+            const d = parseFloat(item.descuento) || 0;
+            const dTag = d > 0 ? ` <span style="background:#fff4e5;color:#b45309;border-radius:4px;padding:1px 5px;font-size:0.85em;font-weight:700;">-${+d.toFixed(2)}%</span>` : '';
+            const pTag = (item.promo ? ' · 🔥 promo' : '') + (item.combo_id ? ' · 🎁 combo' : '');
+            return `
+            <div style="display:flex; align-items:center; gap:8px; padding:10px 6px; border-bottom:1px dotted #ccc; background:${item.check ? '#f0fdf4' : 'transparent'}">
+                <input type="checkbox" ${item.check ? 'checked' : ''} onchange="prepToggleCheck(${index}, this.checked)" style="width:24px; height:24px; flex:none; margin:0;">
+                <div class="prep-qty" style="display:flex; align-items:center; flex:none; border:1px solid #cbd5e1; border-radius:8px; overflow:hidden; background:#fff;">
+                    <button type="button" onclick="prepChangeQty(${index}, -1)" style="width:30px; height:38px; border:none; background:#f1f5f9; font-size:20px; font-weight:bold; cursor:pointer; padding:0;">−</button>
+                    <input type="number" inputmode="numeric" min="1" value="${Number(item.cantidad) || 1}" onchange="updatePrepQty(${index}, this.value)" onfocus="this.select()" style="width:40px; height:38px; text-align:center; border:none; border-left:1px solid #e2e8f0; border-right:1px solid #e2e8f0; font-size:16px; font-weight:bold; padding:0; border-radius:0; box-sizing:border-box;">
+                    <button type="button" onclick="prepChangeQty(${index}, 1)" style="width:30px; height:38px; border:none; background:#f1f5f9; font-size:20px; font-weight:bold; cursor:pointer; padding:0;">+</button>
                 </div>
-                <input type="number" value="${item.cantidad}" onchange="updatePrepQty(${index}, this.value)" style="width:50px; padding:5px; border:1px solid #ddd;">
-                <button onclick="removePrepItem(${index})" style="background:none; border:none; color:red; cursor:pointer;">✕</button>
+                <div style="flex:1; min-width:0; font-size:0.9em;">
+                    <div style="font-weight:bold; word-break:break-word;">${escapeHtml(item.nombre)}</div>
+                    <div style="color:#666;">$${fmtARS(item.precio)} u.${pTag}${dTag}</div>
+                </div>
+                <button type="button" onclick="removePrepItem(${index})" style="flex:none; width:34px; height:38px; background:none; border:none; color:red; font-size:18px; cursor:pointer; padding:0;">✕</button>
             </div>
         `;
-    }).join("");
+        }).join("");
+    }
 
-    document.getElementById('prepOrderTotal').textContent = `$${totalAcumulado.toLocaleString()}`;
+    container.scrollTop = scrollTop;
+    document.getElementById('prepOrderTotal').textContent = `$${fmtARS(prepCalcTotal())}`;
+    const hechos = prepItems.filter(i => i.check).length;
+    document.getElementById('prepOrderPagoStatus').textContent = `${prepStatusBase} · 📦 ${hechos}/${prepItems.length} listos`;
+}
+
+/* ---- Progreso de preparación (tildes): se guarda solo, sin tocar cantidades ni stock ---- */
+function prepKey(it) { return String(it.id !== undefined && it.id !== null && it.id !== '' ? it.id : it.nombre); }
+
+function prepToggleCheck(idx, checked) {
+    if (!prepItems[idx]) return;
+    prepItems[idx].check = !!checked;
+    renderPrepList();
+    prepGuardarChecks();
+}
+
+function prepGuardarChecks() {
+    if (!currentPrepOrder) return;
+    const pedidoId = currentPrepOrder.id;
+    const checks = {};
+    prepItems.forEach(it => { const k = prepKey(it); (checks[k] = checks[k] || []).push(!!it.check); });
+
+    // Cola: los guardados se hacen de a uno, en orden
+    prepChecksQueue = prepChecksQueue.then(async () => {
+        const { data: fresh, error } = await supabase.from('pedidos').select('productos').eq('id', pedidoId).single();
+        if (error || !fresh) throw (error || new Error('Pedido no encontrado'));
+        const lista = Array.isArray(fresh.productos) ? fresh.productos : JSON.parse(fresh.productos || '[]');
+        const usados = {};
+        const nueva = lista.map(it => {
+            const k = prepKey(it);
+            const i = usados[k] || 0;
+            usados[k] = i + 1;
+            const arr = checks[k];
+            return (arr && i < arr.length) ? { ...it, check: arr[i] } : it;
+        });
+        const { error: e2 } = await supabase.from('pedidos').update({ productos: nueva }).eq('id', pedidoId);
+        if (e2) throw e2;
+    }).catch(e => {
+        console.warn('No se pudo guardar el progreso:', e);
+        showToast('⚠️ No se pudo guardar el progreso de los tildes');
+    });
 }
 
 async function searchInPrep(query) {
@@ -11751,34 +11888,185 @@ async function searchInPrep(query) {
 
     const { data } = await supabase.from('promociones').select('*').ilike('nombre', `%${query}%`).limit(5);
     if (data && data.length > 0) {
-        resDiv.innerHTML = data.map(pr => `
-            <div onclick="addPrepItem('${pr.nombre}', ${pr.precio})" style="padding:10px; border-bottom:1px solid #eee; cursor:pointer;">${pr.nombre} - $${pr.precio}</div>
+        prepSearchData = data;
+        resDiv.innerHTML = data.map((pr, i) => `
+            <div onclick="addPrepItem(${i})" style="padding:12px 10px; border-bottom:1px solid #eee; cursor:pointer; font-size:15px;">${escapeHtml(pr.nombre)} - $${pr.precio} <span style="color:#888; font-size:0.85em;">(stock ${pr.stock ?? 0})</span></div>
         `).join("");
+        resDiv.style.display = 'block';
+    } else {
+        resDiv.innerHTML = '<div style="padding:10px; color:#888;">Sin resultados</div>';
         resDiv.style.display = 'block';
     }
 }
 
-function addPrepItem(nombre, precio) {
-    prepItems.push({ nombre, precio, cantidad: 1, check: false });
+function addPrepItem(i) {
+    const pr = prepSearchData[i];
+    if (!pr) return;
+    prepDB[String(pr.id)] = pr;
     document.getElementById('prepSearchInput').value = "";
     document.getElementById('prepSearchResults').style.display = 'none';
+
+    const existente = prepItems.findIndex(it => String(it.id) === String(pr.id));
+    if (existente >= 0) {
+        prepSetQty(existente, (Number(prepItems[existente].cantidad) || 0) + 1);
+        return;
+    }
+    if ((prepStockBase(pr) ?? 0) < 1) { alert('Sin stock disponible de "' + pr.nombre + '".'); return; }
+    const pv = precioVigente(pr, 1);
+    prepItems.push({ id: pr.id, nombre: pr.nombre, precio: pv.precio, promo: pv.promo, cantidad: 1, descuento: 0, check: false });
+    prepDirty = true;
+    prepAplicarCombos();
     renderPrepList();
 }
 
-function updatePrepQty(idx, val) { prepItems[idx].cantidad = Number(val); renderPrepList(); }
-function removePrepItem(idx) { prepItems.splice(idx, 1); renderPrepList(); }
-function closePrepModal() { document.getElementById('prepOrderModal').style.display = 'none'; }
+// Cantidad con tope de stock y re-precio, igual que en "Editar"
+function prepSetQty(idx, val) {
+    const pr = prepItems[idx];
+    if (!pr) return;
+    let n = Math.floor(Number(val));
+    if (!isFinite(n) || n < 1) n = 1;
+    const base = prepStockBase(pr);
+    if (base !== null) {
+        const max = Math.max(base, 1);
+        if (n > max) { n = max; showToast(`Stock máximo alcanzado (${max})`); }
+    }
+    pr.cantidad = n;
+    prepReprice(pr, n);
+    prepAplicarCombos();
+    prepDirty = true;
+    renderPrepList();
+}
+
+function updatePrepQty(idx, val) { prepSetQty(idx, val); }
+function prepChangeQty(idx, delta) { prepSetQty(idx, (Number(prepItems[idx].cantidad) || 1) + delta); }
+
+function removePrepItem(idx) {
+    const nombre = prepItems[idx] ? prepItems[idx].nombre : 'este producto';
+    if (!confirm(`¿Quitar "${nombre}" del pedido?`)) return;
+    prepItems.splice(idx, 1);
+    prepDirty = true;
+    prepAplicarCombos();
+    renderPrepList();
+}
+
+window.__prepAddGift = async function (comboId, cant, productoId) {
+    const c = (window.combosActivos || []).find(x => x.id == comboId);
+    if (!c) return;
+    const regalos = comboRegalos(c);
+    const r = regalos.find(x => String(x.id) === String(productoId)) || regalos[0];
+    if (!r) return;
+    let prod = prepDB[String(r.id)];
+    if (!prod) {
+        const { data } = await supabase.from('promociones').select('*').eq('id', r.id).single();
+        if (data) { prepDB[String(data.id)] = data; prod = data; }
+    }
+    if (!prod) return alert('No se encontró el producto en promoción.');
+    const ex = prepItems.find(p => String(p.id) === String(prod.id));
+    const actual = ex ? (Number(ex.cantidad) || 0) : 0;
+    const max = Math.max(prepStockBase({ id: prod.id }) ?? 0, 0);
+    const nueva = Math.min(actual + cant, max);
+    if (nueva <= actual) return alert('Sin stock disponible de "' + prod.nombre + '".');
+    let linea = ex;
+    if (!linea) { linea = { id: prod.id, nombre: prod.nombre, cantidad: nueva, precio: prod.precio, descuento: 0, check: false }; prepItems.push(linea); }
+    else linea.cantidad = nueva;
+    const pv = precioVigente(prod, linea.cantidad);
+    linea.precio = pv.precio;
+    linea.promo = pv.promo;
+    prepDirty = true;
+    prepAplicarCombos();
+    renderPrepList();
+};
+
+function closePrepModal(forzar) {
+    if (forzar !== true && prepDirty &&
+        !confirm('Hay cambios de cantidades o productos sin guardar. ¿Cerrar y descartarlos?\n\n(Los tildes de preparación ya quedaron guardados.)')) return;
+    document.getElementById('prepOrderModal').style.display = 'none';
+}
 
 async function savePrepChanges() {
-    const nuevoTotal = prepItems.reduce((acc, i) => acc + (i.precio * i.cantidad), 0);
-    const { error } = await supabase.from('pedidos')
-        .update({ productos: prepItems, total: nuevoTotal })
-        .eq('id', currentPrepOrder.id);
+    if (!currentPrepOrder || prepSaving) return;
+    if (prepItems.length === 0 && !confirm('El pedido quedó sin productos. ¿Guardar igual?')) return;
 
-    if (!error) {
-        alert("¡Pedido actualizado!");
-        closePrepModal();
-        if (typeof fetchPedidos === 'function') fetchPedidos(); // Recargar la lista
+    prepSaving = true;
+    const btn = document.getElementById('prepSaveBtn');
+    if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; }
+
+    try {
+        // Esperamos a que termine cualquier guardado de tildes pendiente
+        await prepChecksQueue;
+
+        const id = currentPrepOrder.id;
+
+        // Releemos el pedido actual para calcular las diferencias de stock contra lo realmente guardado
+        const { data: actual, error: errActual } = await supabase.from('pedidos').select('*').eq('id', id).single();
+        if (errActual || !actual) { alert('No se pudo leer el pedido: ' + (errActual ? errActual.message : '')); return; }
+        const productosOriginal = Array.isArray(actual.productos) ? actual.productos : JSON.parse(actual.productos || '[]');
+
+        const itemsFinales = prepItems.map(it => ({ ...it, cantidad: Number(it.cantidad) || 0 }));
+        const nuevoTotal = prepCalcTotal();
+
+        // Diferencias de stock / cupo de promo por producto
+        const mapOrig = {}, mapNuevo = {}, promoOrig = {}, promoNuevo = {};
+        productosOriginal.forEach(p => {
+            if (!prepIdValido(p.id)) return;
+            mapOrig[p.id] = (mapOrig[p.id] || 0) + (Number(p.cantidad) || 0);
+            promoOrig[p.id] = (promoOrig[p.id] || 0) + (p.promo ? (Number(p.cantidad) || 0) : 0);
+        });
+        itemsFinales.forEach(p => {
+            if (!prepIdValido(p.id)) return;
+            mapNuevo[p.id] = (mapNuevo[p.id] || 0) + p.cantidad;
+            promoNuevo[p.id] = (promoNuevo[p.id] || 0) + (p.promo ? p.cantidad : 0);
+        });
+
+        const cambios = [];
+        for (const prodId of new Set([...Object.keys(mapOrig), ...Object.keys(mapNuevo)])) {
+            const dif = (mapNuevo[prodId] || 0) - (mapOrig[prodId] || 0);
+            const difPromo = (promoNuevo[prodId] || 0) - (promoOrig[prodId] || 0);
+            if (dif === 0 && difPromo === 0) continue;
+            const { data: promo, error: errPromo } = await supabase.from('promociones').select('*').eq('id', prodId).single();
+            if (errPromo || !promo) { console.warn('No se encontró el producto para ajustar stock:', prodId, errPromo); continue; }
+            cambios.push({ prodId, dif, difPromo, promo, nuevoStock: (Number(promo.stock) || 0) - dif });
+        }
+
+        // Aviso si algún producto se quedaría con stock negativo
+        const sinStock = cambios.filter(c => c.nuevoStock < 0);
+        if (sinStock.length > 0) {
+            const lista = sinStock.map(c => `• ${c.promo.nombre} (stock actual: ${c.promo.stock || 0})`).join('\n');
+            if (!confirm('No hay stock suficiente para estos productos:\n' + lista + '\n\n¿Guardar igual?')) return;
+        }
+
+        // 1) Guardar el pedido
+        const { error } = await supabase.from('pedidos')
+            .update({ productos: itemsFinales, total: nuevoTotal })
+            .eq('id', id);
+        if (error) { alert('Error al guardar el pedido: ' + error.message); return; }
+        prepDirty = false;
+
+        // 2) Ajustar stock y cupos
+        const erroresStock = [];
+        for (const c of cambios) {
+            const upd = { stock: c.nuevoStock };
+            if (c.difPromo !== 0) upd.promo_cupo = Math.max(0, (parseInt(c.promo.promo_cupo, 10) || 0) - c.difPromo);
+            const { error: errUpd } = await supabase.from('promociones').update(upd).eq('id', c.prodId);
+            if (errUpd) erroresStock.push(`${c.promo.nombre}: ${errUpd.message}`);
+        }
+
+        // 3) Cupos de combos
+        let msgsC = [];
+        try { msgsC = await ajustarCuposCombos(mapaCombos(productosOriginal), mapaCombos(itemsFinales)); } catch (e) { console.warn('Cupo de combos:', e); }
+
+        closePrepModal(true);
+        if (typeof fetchOrders === 'function') await fetchOrders();
+        if (typeof fetchPromos === 'function') { try { await fetchPromos(); } catch (e) { console.warn(e); } }
+        showToast('¡Pedido actualizado!');
+
+        const avisos = [];
+        if (erroresStock.length) avisos.push('El pedido se guardó, pero falló el ajuste de stock en:\n' + erroresStock.join('\n'));
+        if (msgsC && msgsC.length) avisos.push(msgsC.join('\n'));
+        if (avisos.length) alert(avisos.join('\n\n'));
+    } finally {
+        prepSaving = false;
+        if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
     }
 }
 
@@ -13391,7 +13679,7 @@ async function calcularGananciaNeta() {
 </div>
 
 <div id="prepOrderModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:99999; justify-content:center; align-items:center;">
-    <div style="background:white; width:95%; max-width:700px; height:85vh; border-radius:12px; display:flex; flex-direction:column; overflow:hidden;">
+    <div style="background:white; width:95%; max-width:700px; height:90vh; height:90dvh; border-radius:12px; display:flex; flex-direction:column; overflow:hidden;">
         
         <div style="padding:15px 20px; background:#1e293b; color:white; display:flex; justify-content:space-between; align-items:center;">
             <div>
@@ -13407,18 +13695,18 @@ async function calcularGananciaNeta() {
         <div style="padding:15px; background:#f1f5f9; border-bottom:1px solid #ddd;">
             <div style="position:relative;">
                 <input type="text" id="prepSearchInput" placeholder="🔍 Agregar producto o promoción..." 
-                    style="width:100%; padding:10px; border-radius:6px; border:1px solid #ccc;" 
+                    style="width:100%; padding:10px; border-radius:6px; border:1px solid #ccc; font-size:16px; box-sizing:border-box;" 
                     oninput="searchInPrep(this.value)">
                 <div id="prepSearchResults" style="display:none; position:absolute; top:42px; left:0; width:100%; background:white; border:1px solid #ddd; box-shadow:0 4px 6px rgba(0,0,0,0.1); z-index:100; max-height:200px; overflow-y:auto;"></div>
             </div>
         </div>
 
-        <div id="prepProductList" style="flex:1; overflow-y:auto; padding:10px;">
+        <div id="prepProductList" style="flex:1; overflow-y:auto; padding:6px; -webkit-overflow-scrolling:touch;">
             </div>
 
         <div style="padding:15px; background:#f8fafc; border-top:1px solid #eee; display:flex; gap:10px; justify-content:flex-end;">
             <button onclick="closePrepModal()" style="padding:10px 20px; background:#64748b; color:white; border:none; border-radius:6px; cursor:pointer;">Cerrar</button>
-            <button onclick="savePrepChanges()" style="padding:10px 20px; background:#10b981; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold;">Guardar Cambios</button>
+            <button id="prepSaveBtn" onclick="savePrepChanges()" style="padding:10px 20px; background:#10b981; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold;">Guardar Cambios</button>
         </div>
     </div>
 </div>

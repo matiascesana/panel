@@ -4782,6 +4782,11 @@ function comboPrecioUnitBenef(c, base) {
 // Devuelve { cambio, estado } donde estado describe cada combo para mostrar avisos.
 function aplicarCombos(lineas, origCombos) {
   const combos = window.combosActivos || [];
+  // 🛡️ FIX: si falta la ficha de algún producto (categoría, etc.) NO se puede calcular el combo con certeza.
+  // Antes se deshacía el beneficio (paso 1) y luego no se volvía a aplicar (paso 2) => el pedido volvía
+  // al precio de lista y se perdía lo bonificado. Ahora dejamos las líneas tal como vinieron de la tienda.
+  const faltaInfo = (lineas || []).some(l => l && l.id !== null && l.id !== undefined && l.id !== '' && l.id !== 'VISITA_999' && !window.productosPorId[l.id]);
+  if (faltaInfo) return { cambio: false, estado: [] };
   const sig = () => lineas.map(l => `${l.id}:${l.precio}:${l.combo_id || ''}:${l.combo_unid || 0}`).join('|');
   const antes = sig();
 
@@ -11788,7 +11793,7 @@ async function abrirPrepararPedido(pedidoId) {
     const ids = [...new Set(original.filter(it => prepIdValido(it.id)).map(it => it.id))];
     if (ids.length > 0) {
         const { data: prods } = await supabase.from('promociones').select('*').in('id', ids);
-        (prods || []).forEach(pr => { prepDB[String(pr.id)] = pr; });
+        (prods || []).forEach(pr => { prepDB[String(pr.id)] = pr; window.productosPorId[pr.id] = pr; });
     }
     await cargarCombos();
     prepOrigCombos = mapaCombos(original);
@@ -11903,6 +11908,7 @@ function addPrepItem(i) {
     const pr = prepSearchData[i];
     if (!pr) return;
     prepDB[String(pr.id)] = pr;
+    window.productosPorId[pr.id] = pr;
     document.getElementById('prepSearchInput').value = "";
     document.getElementById('prepSearchResults').style.display = 'none';
 
@@ -11958,7 +11964,7 @@ window.__prepAddGift = async function (comboId, cant, productoId) {
     let prod = prepDB[String(r.id)];
     if (!prod) {
         const { data } = await supabase.from('promociones').select('*').eq('id', r.id).single();
-        if (data) { prepDB[String(data.id)] = data; prod = data; }
+        if (data) { prepDB[String(data.id)] = data; window.productosPorId[data.id] = data; prod = data; }
     }
     if (!prod) return alert('No se encontró el producto en promoción.');
     const ex = prepItems.find(p => String(p.id) === String(prod.id));

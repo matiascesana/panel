@@ -5327,7 +5327,9 @@ async function guardarCombo() {
         requisitos: reqs,
         regalos,
         beneficio_tipo: ben.tipo,
-        descuento_pct: ben.pct,
+        // La columna descuento_pct es NOT NULL en la base: en combos de "precio especial" se envía 100
+        // (valor neutro: con beneficio_tipo='precio' el precio especial tiene prioridad en panel y tienda).
+        descuento_pct: (ben.pct === null || ben.pct === undefined || isNaN(ben.pct)) ? 100 : ben.pct,
         precio_especial: ben.precio,
         regalo_cantidad: regaloCant,
         repetir: document.getElementById('cbRepetir').checked,

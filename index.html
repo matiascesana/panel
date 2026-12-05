@@ -4640,7 +4640,11 @@ async function cargarCombos() {
 function mapaCombos(lineas) {
   const m = {};
   (lineas || []).forEach(l => {
-    if (l && l.combo_id && Number(l.combo_unid) > 0) m[l.combo_id] = (m[l.combo_id] || 0) + (Number(l.combo_unid) || 0);
+    if (l && l.combo_id && Number(l.combo_unid) > 0) {
+      // Pack: todas sus líneas guardan la misma cantidad de packs (combo_sets) y se cuenta una sola vez
+      if (l.combo_sets !== undefined && l.combo_sets !== null) m[l.combo_id] = Math.max(m[l.combo_id] || 0, Number(l.combo_sets) || 0);
+      else m[l.combo_id] = (m[l.combo_id] || 0) + (Number(l.combo_unid) || 0);
+    }
   });
   return m;
 }
@@ -4689,7 +4693,14 @@ function comboEsPrecioEspecial(c) {
   return c.beneficio_tipo === 'precio' && c.precio_especial !== null && c.precio_especial !== undefined && c.precio_especial !== '';
 }
 
+function esComboPack(c) { return !!c && c.tipo_combo === 'pack'; }
+
 function comboBeneficioTxt(c) {
+  if (esComboPack(c)) {
+    if (comboEsPrecioEspecial(c)) return `en pack a $${comboMoney(c.precio_especial)} el conjunto`;
+    const dp = (c.descuento_pct === null || c.descuento_pct === undefined) ? 0 : Number(c.descuento_pct);
+    return `con ${dp}% de descuento`;
+  }
   if (comboEsPrecioEspecial(c)) return `a precio especial ($${comboMoney(c.precio_especial)} c/u)`;
   const d = (c.descuento_pct === null || c.descuento_pct === undefined) ? 100 : Number(c.descuento_pct);
   return d >= 100 ? 'sin cargo' : `con ${d}% de descuento`;
@@ -4710,6 +4721,13 @@ function comboVigenteFlyer(c) {
 function comboExplicacionHTML(c) {
   const reqs = comboRequisitos(c).map(r =>
     `<b>${r.cantidad}</b> ${r.tipo === 'producto' ? 'unidad(es) de' : 'producto(s) de la categoría'} <b>${escCombo(r.nombre || '?')}</b>`).join(' <b>+</b> ');
+  if (esComboPack(c)) {
+    const repP = c.repetir
+      ? 'La promo se repite: por cada pack completo que lleves, se aplica otra vez.'
+      : 'La promo se aplica una sola vez por pedido.';
+    return `<p style="margin:0 0 10px;font-size:16px;line-height:1.5;">Llevando ${reqs} <b>juntos</b>, los productos salen <b>${comboBeneficioTxt(c)}</b>.</p>
+          <p style="margin:0;color:#666;font-size:13px;">${repP} Mientras haya packs disponibles.</p>`;
+  }
   const regalos = comboRegalos(c);
   const cant = parseInt(c.regalo_cantidad, 10) || 1;
   const que = comboModoTodos(c)
@@ -4778,6 +4796,50 @@ function comboPrecioUnitBenef(c, base) {
   return base * (1 - d / 100);
 }
 
+// PACK: llevando TODOS los productos del pack (cada uno en su cantidad), se bonifica el conjunto con
+// un % de descuento o con un precio total por pack. Cada línea queda con precio promedio (igual que los otros combos).
+function aplicarPackLineas(c, reqs, lineas, origCombos) {
+  const libres = lineas.filter(l => !l.combo_id && !l.precioManual);
+  const progreso = reqs.map(r => ({ nombre: r.nombre || '', tipo: r.tipo, req: parseInt(r.cantidad, 10), tiene: 0 }));
+  libres.forEach(l => {
+    const cant = Number(l.cantidad) || 0;
+    reqs.forEach((r, i) => { if (r.tipo === 'producto' && String(l.id) === String(r.id)) progreso[i].tiene += cant; });
+  });
+  const grupos = Math.min(...progreso.map(p => Math.floor(p.tiene / p.req)));
+  const veces = c.repetir ? grupos : (grupos >= 1 ? 1 : 0);
+  const restante = combosRestante(c, origCombos);
+  const sets = Math.min(veces, restante);
+  const detalle = [];
+  let ahorro = 0;
+  if (sets > 0) {
+    const partes = reqs.map(r => ({ q: parseInt(r.cantidad, 10), l: libres.find(x => String(x.id) === String(r.id)) }));
+    if (partes.every(x => x.l)) {
+      const listaSet = partes.reduce((a, x) => a + x.q * (Number(x.l.precio) || 0), 0);
+      let f;
+      if (comboEsPrecioEspecial(c)) f = listaSet > 0 ? Math.min(1, Math.max(0, Number(c.precio_especial) || 0) / listaSet) : 1;
+      else f = 1 - Math.min(100, Math.max(0, Number(c.descuento_pct) || 0)) / 100;
+      partes.forEach(({ q, l }) => {
+        const cant = Number(l.cantidad) || 0;
+        const ap = Math.min(sets * q, cant);
+        if (ap <= 0 || cant <= 0) return;
+        const base = Number(l.precio) || 0;
+        const nuevo = Math.round(((base * (cant - ap)) + (base * f * ap)) / cant * 10000) / 10000;
+        l._pa_prev = (l.precio_anterior === undefined ? null : l.precio_anterior);
+        l.precio_base = base;
+        l._pc = nuevo;
+        l.precio = nuevo;
+        l.precio_anterior = base;
+        l.combo_id = c.id;
+        l.combo_unid = ap;
+        l.combo_sets = sets;
+        ahorro += (base - nuevo) * cant;
+        detalle.push({ id: l.id, nombre: l.nombre, unidades: ap });
+      });
+    }
+  }
+  return { combo: c, pack: true, progreso, regalos: [], detalle, ganados: veces, aplicados: sets, restante, todos: false, faltantes: [], falta: 0, ahorro };
+}
+
 // Aplica los combos a las líneas (idempotente). origCombos: unidades de combo que el pedido ya tenía reservadas (edición).
 // Devuelve { cambio, estado } donde estado describe cada combo para mostrar avisos.
 function aplicarCombos(lineas, origCombos) {
@@ -4798,7 +4860,7 @@ function aplicarCombos(lineas, origCombos) {
       l.precio = Number(l.precio_base);
       l.precio_anterior = (l._pa_prev === undefined ? null : l._pa_prev);
     }
-    delete l.combo_id; delete l.combo_unid; delete l.precio_base; delete l._pc; delete l._pa_prev;
+    delete l.combo_id; delete l.combo_unid; delete l.combo_sets; delete l.precio_base; delete l._pc; delete l._pa_prev;
   });
 
   // 2) Aplicar cada combo
@@ -4807,6 +4869,7 @@ function aplicarCombos(lineas, origCombos) {
     const reqs = comboRequisitos(c).filter(r => r && r.id !== null && r.id !== undefined && r.id !== '' && (parseInt(r.cantidad, 10) || 0) > 0);
     const regalos = comboRegalos(c);
     if (!reqs.length || !regalos.length) return;
+    if (esComboPack(c)) { const ep = aplicarPackLineas(c, reqs, lineas, origCombos); if (ep) estado.push(ep); return; }
     const giftIds = new Set(regalos.map(r => String(r.id)));
 
     // Cuántas unidades lleva el cliente de cada requisito (los productos en promo no cuentan para el requisito)
@@ -4909,6 +4972,17 @@ function bannerCombosHTML(estado, fnAgregar) {
     const c = e.combo;
     const benef = comboBeneficioTxt(c);
     const cn = escCombo(c.nombre);
+    if (e.pack) {
+      if (e.aplicados > 0) {
+        items.push(`<div style="color:#166534;">📦 Pack "${cn}" aplicado ×${e.aplicados} (${benef}) · ahorro $${comboMoney(e.ahorro)} · quedan ${Math.max(0, e.restante - e.aplicados)} packs</div>`);
+      } else if (e.ganados > 0 && e.restante <= 0) {
+        items.push(`<div style="color:#c0392b;">❌ Pack "${cn}" AGOTADO: ya no quedan packs disponibles</div>`);
+      } else if (e.restante > 0 && e.progreso.some(p => p.tiene > 0)) {
+        const faltanP = e.progreso.filter(p => p.tiene < p.req).map(p => `${p.req - p.tiene} × ${escCombo(p.nombre)}`).join(' y ');
+        items.push(`<div style="color:#475569;">📦 Pack "${cn}": agregando ${faltanP} más, los productos quedan ${benef} (quedan ${e.restante} packs)</div>`);
+      }
+      return;
+    }
     const multi = e.regalos.length > 1;
     const mk = (cant, id, txt) => `<button type="button" onclick="${fnAgregar}(${c.id}, ${cant}, '${escCombo(id)}')" style="${BTN}">${txt}</button>`;
     const nomRegalo = multi
@@ -4998,25 +5072,25 @@ async function renderCombosList() {
         }).join('');
         const stockTotal = regalos.reduce((a, r) => a + (prodPorId[r.id] ? (prodPorId[r.id].stock ?? 0) : 0), 0);
         const faltantes = regalos.filter(r => !prodPorId[r.id]);
-        const avisoStock = (c.activo && stockTotal < rest)
+        const avisoStock = (!esComboPack(c) && c.activo && stockTotal < rest)
             ? `<div style="margin-top:6px;color:#c0392b;font-size:13px;">⚠️ El stock actual ${multi ? 'sumado de los productos en promo' : 'del producto en promo'} (${stockTotal}) es menor que el cupo disponible.</div>` : '';
         const avisoProd = faltantes.length
             ? `<div style="margin-top:6px;color:#c0392b;font-size:13px;">⚠️ No se encontró ${faltantes.length > 1 ? 'algún producto' : 'el producto'} en promo (¿fue eliminado?).</div>` : '';
         return `
         <div style="background:#fff;border:1px solid #ddd;border-left:6px solid ${color};border-radius:10px;padding:14px 16px;margin-bottom:12px;max-width:760px;">
             <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;">
-                <b style="font-size:16px;">${escCombo(c.nombre)}</b>
+                <b style="font-size:16px;">${esComboPack(c) ? '📦 ' : ''}${escCombo(c.nombre)}</b>
                 <span style="font-weight:bold;color:${color};">${estado}</span>
             </div>
             <div style="margin-top:6px;color:#333;">
                 Llevando ${reqsTxt}
-                → ${comboModoTodos(c) ? `<b>${c.regalo_cantidad} de cada uno</b> (se bonifican todos):` : `<b>${c.regalo_cantidad} ×</b> ${multi ? 'a elegir entre:' : ''}`} ${benef}
+                → ${esComboPack(c) ? '<b>el pack completo</b>:' : comboModoTodos(c) ? `<b>${c.regalo_cantidad} de cada uno</b> (se bonifican todos):` : `<b>${c.regalo_cantidad} ×</b> ${multi ? 'a elegir entre:' : ''}`} ${benef}
                 ${c.repetir ? '<span style="color:#777;">(se repite por cada grupo completo)</span>' : '<span style="color:#777;">(una sola vez por pedido)</span>'}
             </div>
             <div style="margin-top:6px;">${chips}</div>
             <div style="margin-top:10px;">
                 <div style="display:flex;justify-content:space-between;font-size:13px;color:#555;">
-                    <span>Entregados en promo: <b>${usado}</b> de ${total}</span>
+                    <span>${esComboPack(c) ? 'Packs vendidos' : 'Entregados en promo'}: <b>${usado}</b> de ${total}</span>
                     <span>Disponibles: <b style="color:${color};">${rest}</b></span>
                 </div>
                 <div style="height:8px;background:#eee;border-radius:6px;overflow:hidden;margin-top:4px;">
@@ -5070,6 +5144,7 @@ async function abrirModalCombo(id) {
     window._cbRegalos = combo ? comboRegalos(combo).map(r => ({ ...r })) : [];
     window._cbResultados = [];
     window._cbComboOrig = combo;
+    window._cbTipo = (combo && combo.tipo_combo === 'pack') ? 'pack' : 'regalo';
 
     let benTipo = 'gratis', benValor = '';
     if (combo) {
@@ -5093,13 +5168,20 @@ async function abrirModalCombo(id) {
         <label style="${CB_LBL}margin-top:0;">Nombre del combo</label>
         <input id="cbNombre" style="${CB_INP}" placeholder="Ej: 12 tinturas + oxidante de regalo" value="${combo ? escCombo(combo.nombre) : ''}">
 
-        <label style="${CB_LBL}">1) ¿Qué tiene que llevar el cliente? <span style="font-weight:normal;color:#777;">(tienen que cumplirse todos)</span></label>
+        <label style="${CB_LBL}">Tipo de combo</label>
+        <select id="cbTipoCombo" style="${CB_INP}" onchange="cbTipoCambio()">
+            <option value="regalo" ${window._cbTipo === 'pack' ? '' : 'selected'}>🎁 Llevando X, otro producto sale con beneficio (regalo / descuento)</option>
+            <option value="pack" ${window._cbTipo === 'pack' ? 'selected' : ''}>📦 Pack: llevando varios productos JUNTOS, descuento o precio total</option>
+        </select>
+
+        <label id="cbLbl1" style="${CB_LBL}">1) ¿Qué tiene que llevar el cliente? <span style="font-weight:normal;color:#777;">(tienen que cumplirse todos)</span></label>
         <div id="cbReqsBox"></div>
-        <button type="button" onclick="cbAddReq()" style="padding:6px 12px;border:1px dashed #6366f1;border-radius:8px;background:#f5f5ff;color:#4f46e5;cursor:pointer;margin-top:4px;">➕ Agregar otro requisito (ej: shampoo + acondicionador)</button>
+        <button type="button" id="cbBtnAddReq" onclick="cbAddReq()" style="padding:6px 12px;border:1px dashed #6366f1;border-radius:8px;background:#f5f5ff;color:#4f46e5;cursor:pointer;margin-top:4px;">➕ Agregar otro requisito (ej: shampoo + acondicionador)</button>
         <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px;">
-            <input type="checkbox" id="cbRepetir" onchange="cbResumen()" ${combo && combo.repetir ? 'checked' : ''}> Repetir: un beneficio por cada grupo completo (24 tinturas = 2 regalos)
+            <input type="checkbox" id="cbRepetir" onchange="cbResumen()" ${combo && combo.repetir ? 'checked' : ''}> <span id="cbRepetirTxt">Repetir: un beneficio por cada grupo completo (24 tinturas = 2 regalos)</span>
         </label>
 
+        <div id="cbSecRegalos">
         <label style="${CB_LBL}">2) Producto/s en promoción <span style="font-weight:normal;color:#777;">(si cargás varios, el cliente elige cuál; sale del stock de cada uno)</span></label>
         <div id="cbRegalosBox" style="min-height:28px;"></div>
         <input id="cbRegBuscar" style="${CB_INP}" placeholder="Buscar producto (ej: oxidante) y tocá para agregar..." oninput="cbBuscar(this.value,'reg',0)" autocomplete="off">
@@ -5117,9 +5199,10 @@ async function abrirModalCombo(id) {
             </label>
         </div>
 
+        </div>
         <label style="${CB_LBL}">3) Beneficio</label>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-            <div>
+            <div id="cbCantWrap">
                 <span style="font-size:12px;color:#555;">Unidades por beneficio <span style="color:#888;">(en modo "todos", de cada producto)</span></span>
                 <input id="cbRegaloCant" type="number" min="1" style="${CB_INP}" value="${combo ? combo.regalo_cantidad : 1}" oninput="cbResumen()">
             </div>
@@ -5137,7 +5220,7 @@ async function abrirModalCombo(id) {
             <input id="cbBenValor" type="number" min="0" step="0.01" style="${CB_INP}" value="${benValor}" oninput="cbResumen()">
         </div>
 
-        <label style="${CB_LBL}">4) Cupo total de unidades en promo <span style="font-weight:normal;color:#777;">(compartido entre los productos elegibles)</span></label>
+        <label id="cbLbl4" style="${CB_LBL}">4) Cupo total de unidades en promo <span style="font-weight:normal;color:#777;">(compartido entre los productos elegibles)</span></label>
         <input id="cbCupo" type="number" min="1" style="${CB_INP}" value="${combo ? combo.cupo_total : ''}" placeholder="Ej: 40">
         ${combo ? `<div style="font-size:12px;color:#777;margin-top:4px;">Ya entregados: ${parseInt(combo.cupo_usado, 10) || 0}. Para sumar más cupo, aumentá este total.</div>` : ''}
 
@@ -5156,6 +5239,45 @@ async function abrirModalCombo(id) {
     cbRenderReqs();
     cbRenderRegalos();
     cbResumen();
+    if (window._cbTipo === 'pack') cbTipoCambio();
+}
+
+// Cambia el formulario entre "regalo/beneficio" y "pack"
+function cbTipoCambio() {
+    const sel = document.getElementById('cbTipoCombo');
+    if (!sel) return;
+    const pack = sel.value === 'pack';
+    window._cbTipo = pack ? 'pack' : 'regalo';
+    if (pack) {
+        // En un pack solo van productos puntuales (no categorías)
+        window._cbReqs = window._cbReqs.map(r => r.tipo === 'producto' ? r : { tipo: 'producto', id: '', nombre: '', cantidad: 1 });
+        while (window._cbReqs.length < 2) window._cbReqs.push({ tipo: 'producto', id: '', nombre: '', cantidad: 1 });
+    }
+    const show = (id, v) => { const e = document.getElementById(id); if (e) e.style.display = v ? '' : 'none'; };
+    show('cbSecRegalos', !pack);
+    show('cbCantWrap', !pack);
+    const l1 = document.getElementById('cbLbl1');
+    if (l1) l1.innerHTML = pack
+        ? '1) Productos del pack <span style="font-weight:normal;color:#777;">(el cliente tiene que llevarlos todos, en la cantidad indicada)</span>'
+        : '1) ¿Qué tiene que llevar el cliente? <span style="font-weight:normal;color:#777;">(tienen que cumplirse todos)</span>';
+    const b = document.getElementById('cbBtnAddReq');
+    if (b) b.textContent = pack ? '➕ Agregar otro producto al pack' : '➕ Agregar otro requisito (ej: shampoo + acondicionador)';
+    const rt = document.getElementById('cbRepetirTxt');
+    if (rt) rt.textContent = pack ? 'Repetir: el beneficio se aplica por cada pack completo (2 packs completos = doble)' : 'Repetir: un beneficio por cada grupo completo (24 tinturas = 2 regalos)';
+    const l4 = document.getElementById('cbLbl4');
+    if (l4) l4.innerHTML = pack
+        ? '4) Cupo total de packs <span style="font-weight:normal;color:#777;">(cuántos packs se pueden vender con este beneficio)</span>'
+        : '4) Cupo total de unidades en promo <span style="font-weight:normal;color:#777;">(compartido entre los productos elegibles)</span>';
+    const bt = document.getElementById('cbBenTipo');
+    if (bt) {
+        const og = bt.querySelector('option[value="gratis"]');
+        const op = bt.querySelector('option[value="precio"]');
+        if (og) { og.hidden = pack; og.disabled = pack; }
+        if (op) op.textContent = pack ? 'Precio total del pack ($)' : 'Precio especial por unidad';
+        if (pack && bt.value === 'gratis') bt.value = 'pct';
+    }
+    cbRenderReqs();
+    cbBenCambio();
 }
 
 // ----- Requisitos -----
@@ -5166,7 +5288,7 @@ function cbRenderReqs() {
         `<option value="${c.id}" ${String(sel) === String(c.id) ? 'selected' : ''}>${escCombo(c.nombre)}</option>`).join('');
     const selStyle = 'padding:9px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box;';
     box.innerHTML = window._cbReqs.map((r, i) => {
-        const tipoSel = `<select onchange="cbReqTipo(${i}, this.value)" style="${selStyle}">
+        const tipoSel = window._cbTipo === 'pack' ? '' : `<select onchange="cbReqTipo(${i}, this.value)" style="${selStyle}">
             <option value="categoria" ${r.tipo !== 'producto' ? 'selected' : ''}>Categoría</option>
             <option value="producto" ${r.tipo === 'producto' ? 'selected' : ''}>Producto</option></select>`;
         let destino;
@@ -5268,7 +5390,7 @@ function cbElegir(destino, idx, i) {
 function cbBenCambio() {
     const t = document.getElementById('cbBenTipo').value;
     document.getElementById('cbBenValorWrap').style.display = t === 'gratis' ? 'none' : 'block';
-    document.getElementById('cbBenValorLbl').textContent = t === 'precio' ? 'Precio especial por unidad ($)' : 'Descuento (%)';
+    document.getElementById('cbBenValorLbl').textContent = t === 'precio' ? (window._cbTipo === 'pack' ? 'Precio total del pack completo ($)' : 'Precio especial por unidad ($)') : 'Descuento (%)';
     cbResumen();
 }
 
@@ -5277,6 +5399,7 @@ function cbBeneficioActual() {
     const v = parseFloat(document.getElementById('cbBenValor').value);
     if (t === 'gratis') return { tipo: 'pct', pct: 100, precio: null, txt: 'sin cargo' };
     if (t === 'pct') return { tipo: 'pct', pct: v, precio: null, txt: `con ${isNaN(v) ? '?' : v}% de descuento` };
+    if (window._cbTipo === 'pack') return { tipo: 'precio', pct: null, precio: v, txt: `en pack a $${isNaN(v) ? '?' : comboMoney(v)} el conjunto` };
     return { tipo: 'precio', pct: null, precio: v, txt: `a precio especial ($${isNaN(v) ? '?' : comboMoney(v)} c/u)` };
 }
 
@@ -5289,6 +5412,11 @@ function cbResumen() {
     const cant = parseInt(document.getElementById('cbRegaloCant').value, 10) || 1;
     const repetir = document.getElementById('cbRepetir').checked;
     const ben = cbBeneficioActual();
+    if (window._cbTipo === 'pack') {
+        if (reqs.length < 2) { el.innerHTML = '<span style="color:#777;">📦 Elegí al menos 2 productos para el pack.</span>'; return; }
+        el.innerHTML = `📦 <b>Resumen:</b> si el cliente lleva ${reqs.join(' + ')} <b>juntos</b> → los productos quedan ${ben.txt}${repetir ? ' (se repite por cada pack completo)' : ' (una sola vez por pedido)'}.`;
+        return;
+    }
     if (!reqs.length || !regalos.length) { el.innerHTML = '<span style="color:#777;">📋 Completá los pasos para ver el resumen del combo.</span>'; return; }
     const radTodos = document.querySelector('input[name="cbModo"][value="todos"]');
     const todosOn = !!(radTodos && radTodos.checked) && regalos.length > 1;
@@ -5301,21 +5429,26 @@ function cbResumen() {
 }
 
 async function guardarCombo() {
+    const esPack = window._cbTipo === 'pack';
     const id = document.getElementById('cbId').value;
     const nombre = document.getElementById('cbNombre').value.trim();
     const regaloCant = parseInt(document.getElementById('cbRegaloCant').value, 10);
     const cupo = parseInt(document.getElementById('cbCupo').value, 10);
     const ben = cbBeneficioActual();
     const reqs = window._cbReqs.map(r => ({ tipo: r.tipo === 'producto' ? 'producto' : 'categoria', id: r.id, nombre: r.nombre, cantidad: parseInt(r.cantidad, 10) || 0 }));
-    const regalos = window._cbRegalos.map(r => ({ id: r.id, nombre: r.nombre }));
+    // En un pack, "regalos" repite los productos del pack (así las columnas históricas quedan completas)
+    const regalos = esPack ? reqs.map(r => ({ id: r.id, nombre: r.nombre })) : window._cbRegalos.map(r => ({ id: r.id, nombre: r.nombre }));
 
     if (!nombre) return alert('Poné un nombre al combo.');
     if (!reqs.length || reqs.some(r => r.id === '' || r.id === null || r.id === undefined)) return alert('Completá todos los requisitos (elegí la categoría o el producto en cada fila).');
     if (reqs.some(r => r.cantidad < 1)) return alert('Indicá la cantidad de cada requisito (mínimo 1).');
+    if (esPack && (reqs.length < 2 || reqs.some(r => r.tipo !== 'producto'))) return alert('Un pack necesita al menos 2 productos puntuales (no categorías).');
+    if (esPack && new Set(reqs.map(r => String(r.id))).size !== reqs.length) return alert('Hay un producto repetido en el pack.');
+    if (esPack && ben.tipo === 'pct' && ben.pct >= 100) return alert('En un pack el descuento tiene que ser menor a 100%.');
     if (!regalos.length) return alert('Elegí al menos un producto en promoción.');
-    if (!regaloCant || regaloCant < 1) return alert('Indicá las unidades por beneficio.');
+    if (!esPack && (!regaloCant || regaloCant < 1)) return alert('Indicá las unidades por beneficio.');
     const modoSel = document.querySelector('input[name="cbModo"]:checked');
-    const modoRegalos = (modoSel && modoSel.value === 'todos') ? 'todos' : 'elegir';
+    const modoRegalos = (!esPack && modoSel && modoSel.value === 'todos') ? 'todos' : 'elegir';
     if (modoRegalos === 'todos' && regalos.length < 2) return alert('Para bonificar "todos, uno de cada uno" tenés que cargar al menos 2 productos en promoción.');
     if (ben.tipo === 'pct' && (isNaN(ben.pct) || ben.pct <= 0 || ben.pct > 100)) return alert('El descuento debe estar entre 1 y 100.');
     if (ben.tipo === 'precio' && (isNaN(ben.precio) || ben.precio < 0)) return alert('Indicá el precio especial por unidad.');
@@ -5331,7 +5464,7 @@ async function guardarCombo() {
         // (valor neutro: con beneficio_tipo='precio' el precio especial tiene prioridad en panel y tienda).
         descuento_pct: (ben.pct === null || ben.pct === undefined || isNaN(ben.pct)) ? 100 : ben.pct,
         precio_especial: ben.precio,
-        regalo_cantidad: regaloCant,
+        regalo_cantidad: esPack ? 1 : regaloCant,
         repetir: document.getElementById('cbRepetir').checked,
         cupo_total: cupo,
         activo: document.getElementById('cbActivo').checked,
@@ -5344,13 +5477,15 @@ async function guardarCombo() {
     };
     // Campo nuevo: solo se envía si se eligió "todos", o si el combo ya tenía la columna (para poder volver a "elegir")
     const orig = window._cbComboOrig;
+    // Campo nuevo "tipo_combo": solo se envía para packs, o si el combo ya tenía la columna (para poder volver a "regalo")
+    if (esPack || (orig && Object.prototype.hasOwnProperty.call(orig, 'tipo_combo'))) payload.tipo_combo = esPack ? 'pack' : 'regalo';
     if (modoRegalos === 'todos' || (orig && Object.prototype.hasOwnProperty.call(orig, 'modo_regalos'))) {
         payload.modo_regalos = modoRegalos;
     }
     const res = id
         ? await supabase.from('combos').update(payload).eq('id', id)
         : await supabase.from('combos').insert([{ ...payload, cupo_usado: 0 }]);
-    if (res.error) return alert('Error al guardar: ' + res.error.message + '\n\n¿Ejecutaste la migración SQL de combos (columnas requisitos, regalos, beneficio_tipo, precio_especial) y la del modo de bonificación (columna modo_regalos)?');
+    if (res.error) return alert('Error al guardar: ' + res.error.message + '\n\n¿Ejecutaste la migración SQL de combos (columnas requisitos, regalos, beneficio_tipo, precio_especial) y la del modo de bonificación (columna modo_regalos) y la de packs (columna tipo_combo)?');
 
     document.getElementById('comboModalOverlay').remove();
     await cargarCombos();
@@ -5805,7 +5940,7 @@ if (addOrderBtn) {
                 cantidad: p.cantidad, 
                 precio: p.precio,
                 promo: !!p.promo,
-                ...(p.combo_id ? { combo_id: p.combo_id, combo_unid: p.combo_unid, precio_base: p.precio_base, _pc: p._pc, _pa_prev: p._pa_prev } : {})
+                ...(p.combo_id ? { combo_id: p.combo_id, combo_unid: p.combo_unid, ...(p.combo_sets !== undefined ? { combo_sets: p.combo_sets } : {}), precio_base: p.precio_base, _pc: p._pc, _pa_prev: p._pa_prev } : {})
             }));
             
             const total = productosPayload.reduce((s, x) => s + (x.precio * x.cantidad), 0);

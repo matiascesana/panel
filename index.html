@@ -911,6 +911,25 @@ button[onclick*="delete"] {
     align-items: center;
 }
 
+/* Generador de costos (sección Compras) */
+#cgRoot{background:#fff;border:1px solid #d9dde3;border-radius:12px;padding:10px 14px}
+#cgRoot>summary{cursor:pointer;font-weight:bold;font-size:1.05em}
+#cgRoot h4{margin:16px 0 6px;color:var(--secondary)}
+#cgRoot .cg-card{display:block;border:1px solid #d9dde3;border-radius:8px;padding:10px;margin:8px 0;background:#fff;gap:0}
+#cgRoot .cg-g{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}
+#cgRoot label{display:flex;flex-direction:column;font-size:12px;color:#6b7280;gap:2px;margin:0}
+#cgRoot label.cg-ck{flex-direction:row;align-items:center;gap:6px;font-size:13px;color:inherit}
+#cgRoot input[type=number],#cgRoot input[type=text],#cgRoot input[type=date]{width:100%;min-width:70px;padding:6px;border:1px solid #ccc;border-radius:6px;margin:0;box-sizing:border-box}
+#cgRoot .cg-g input[type=number]{width:110px}
+#cgRoot input[type=checkbox]{margin:0}
+#cgRoot button{padding:8px 12px;border:0;border-radius:8px;background:var(--primary);color:#fff;cursor:pointer;font-size:14px;margin:0}
+#cgRoot button.cg-x{background:transparent;color:#6b7280;padding:2px 8px}
+#cgRoot .cg-wrap{overflow-x:auto}
+#cgRoot table{width:100%;border-collapse:collapse;font-size:14px}
+#cgRoot th,#cgRoot td{padding:5px 6px;border-bottom:1px solid #e5e7eb;text-align:left}
+#cgRoot td.cg-n,#cgRoot th.cg-n{text-align:right}
+#cgRoot small{color:#6b7280;display:block;margin-top:4px}
+#cgRoot .cg-bar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .compra-item-card { transition: background-color 0.3s ease; }
 .compra-item-nuevo {
     animation: compraItemNuevoFlash 1.6s ease-out;
@@ -1477,6 +1496,21 @@ button[onclick*="delete"] {
             ➕ Nueva Factura de Compra
         </button>
     </div>
+
+    <details id="cgRoot" style="margin-bottom:15px;">
+        <summary>📄 Generar costos desde los PDF del proveedor (facturas / remitos)</summary>
+        <small>Subí los PDF, revisá que las columnas estén bien leídas y cargá el resultado directo en una nueva factura de compra. Los PDF escaneados (imagen) no se pueden leer: cargá los renglones a mano con "+ renglón".</small>
+        <h4>1. Proveedor A: facturas con IVA + remito (promedio de precios)</h4>
+        <input type="file" accept="application/pdf" multiple onchange="CG.load('A',this)">
+        <label class="cg-ck" style="margin-top:8px;"><input type="checkbox" id="cgwA" checked onchange="CG.render()">Promedio ponderado por cantidad (recomendado: el total coincide con lo que realmente pagás; si lo destildás, promedio simple)</label>
+        <div id="cgA"></div>
+        <h4>2. Proveedor B: remito general con descuento</h4>
+        <input type="file" accept="application/pdf" multiple onchange="CG.load('B',this)">
+        <label class="cg-ck" style="margin-top:8px;"><input type="checkbox" id="cgwB" checked onchange="CG.render()">Promedio ponderado por cantidad</label>
+        <div id="cgB"></div>
+        <h4>3. Listado final: costo real y cantidades</h4>
+        <div id="cgF"></div>
+    </details>
 
     <div id="comprasListContainer" style="margin-top:20px;">
         <p>Cargando facturas de compra...</p>
@@ -12702,6 +12736,7 @@ function renderCompraItemsList(highlightIdx = null) {
             <div class="card-info">
                 <b>${escapeHtml(item.nombre)} ${item.esNuevo ? '<span style="color:#10b981; font-size:0.8em;">(NUEVO)</span>' : ''}${item.esTandaExtra ? ' <span style="color:#0ea5e9; font-size:0.8em;">(tanda adicional)</span>' : ''}${item.bonificado ? ' <span style="color:#b45309; font-size:0.8em;">🎁 bonificado</span>' : ''}</b>
                 ${!item.esNuevo ? `<span class="card-stock">Stock actual: ${item.stockActual} · Precio actual: $${item.precioActual}${item.yaExistiaEnFactura ? ` · Cantidad original en esta factura: ${item.cantidadOriginal}` : ''}</span>` : ''}
+                ${compraImportExtra(item, idx)}
                 <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:4px;">
                     <label style="font-size:0.8em;">Cantidad:
                         <input type="number" min="1" value="${item.cantidad}" style="width:70px;" autofocus
@@ -12747,6 +12782,328 @@ function renderCompraItemsList(highlightIdx = null) {
     }
 }
 
+/* =========================================================
+   GENERADOR DE COSTOS DESDE PDF (sección dentro de Compras)
+   Lee los PDF del proveedor, calcula el costo real por producto y
+   lo carga directo en una nueva factura de compra (o guarda un .json).
+   ========================================================= */
+window.CG=(function(){
+
+const S={A:{docs:[],disc:0},B:{docs:[],disc:40}};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+const money=n=>isFinite(n)?n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}):'';
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9% ]/g,' ').replace(/\s+/g,' ').trim();
+function num(s){s=String(s).replace(/[^\d.,-]/g,'');if(!s)return NaN;
+ if(s.includes(',')&&s.includes('.')){s=s.lastIndexOf(',')>s.lastIndexOf('.')?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'')}
+ else if(s.includes(','))s=s.replace(',','.');
+ else if(/^-?\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');
+ return parseFloat(s)}
+const pick=(n,i)=>i>0?n[i-1]:n[n.length+i];
+
+function groupRows(it){
+ it=it.filter(x=>x.s.trim()).sort((a,b)=>b.y-a.y);const rows=[];
+ it.forEach(x=>{const r=rows[rows.length-1];if(r&&Math.abs(r.y-x.y)<=3)r.i.push(x);else rows.push({y:x.y,i:[x]})});
+ return rows.map(r=>r.i.sort((a,b)=>a.x-b.x).map(x=>x.s).join(' ').replace(/\s+/g,' ').trim())}
+const RE=/^(.*?)\s*(\d[\d.,]*)\s+([A-Za-zÀ-ÿ.]{1,8})\s+\$\s*([\d.,]+)\s+([\d.,]+)\s*%\s+([\d.,]+)\s*%\s+\$\s*([\d.,]+)$/;
+const TAIL=/(?:^|\s)(\d+(?:[.,]\d+)?)\s+\$\s*([\d.,]+)\s+(\d+(?:[.,]\d+)?)\s*%\s+(\d+(?:[.,]\d+)?)\s*%\s+\$\s*([\d.,]+)$/;
+function parseLines(L){
+ const raw=[];let buf='',total=NaN,fecha='',nro='',fin=false,x,after=false,lastCode=false;
+ for(const t of L){
+  if((x=t.match(/^Fecha de emisi[oó]n:\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i)))fecha=x[3]+'-'+x[2].padStart(2,'0')+'-'+x[1].padStart(2,'0');
+  if((x=t.match(/^(?:Factura\s+\w\s+|Detalle de Venta\s+)N°\s*([\d-]+)/i)))nro=x[1];
+  if((x=t.match(/^(?:Importe Total|Total Venta):?\s*\$\s*([\d.,]+)/i)))total=num(x[1]);
+  if(/^(COD\b|Producto \/ Servicio)/i.test(t)){buf='';fin=false;after=false;continue}
+  if(/^(Importe|CAE|IVA\b|Total)/i.test(t)){fin=true;buf='';continue}
+  if(fin)continue;
+  if(/^Transporte/i.test(t)){buf='';continue}
+  let m=t.match(TAIL),d,n;
+  if(m){d=buf+' '+t.slice(0,m.index);n=[m[1],m[2],m[3],m[4],m[5]].map(num)}
+  else if((m=t.match(RE))){d=buf+' '+m[1];n=[m[2],m[4],m[5],m[6],m[7]].map(num)}
+  if(n){const dd=d.replace(/\s+/g,' ').trim();lastCode=/^\d{4,}\s/.test(dd);raw.push({d:dd.replace(/^\d{4,}\s+/,''),n});buf='';after=true;continue}
+  if(after&&lastCode&&!/^\d{4,}\s/.test(t)){raw[raw.length-1].d+=' '+t;continue}
+  after=false;
+  const w=t.split(' '),k=[];
+  while(w.length&&/^[-$]?\d[\d.,]*%?$|^\$$/.test(w[w.length-1])){const v=w.pop();if(v!=='$')k.unshift(num(v))}
+  if(k.length>=2&&w.join(' ').length>=2){raw.push({d:w.join(' '),n:k});buf=''}else buf+=(buf?' ':'')+t}
+ return{raw,total,fecha,nro}}
+//</parse>
+async function readPdf(f){
+ const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise,L=[];
+ for(let p=1;p<=pdf.numPages;p++){const tc=await(await pdf.getPage(p)).getTextContent();
+  L.push(...groupRows(tc.items.map(i=>({x:i.transform[4],y:i.transform[5],s:i.str}))))}
+ return parseLines(L)}
+function mat(d){d.rows=d.raw.map(r=>({d:r.d,q:pick(r.n,d.qi),p:pick(r.n,d.pi),g:r.n.length==5?r.n[2]:null})).filter(r=>isFinite(r.q)&&isFinite(r.p))}
+async function load(k,inp){
+ try{await ensurePdf()}catch(e){alert(e.message);inp.value='';return}
+ for(const f of inp.files){const d={name:f.name,disc:S[k].disc,iva:false,qi:1,pi:2,raw:[],rows:[]};
+  try{const r=await readPdf(f);d.raw=r.raw;d.total=r.total;if(r.fecha)M.fecha=r.fecha;if(r.nro){(M.nros=M.nros||[]).push(r.nro);M.nro=M.nros.join(' + ')}}catch(e){alert('No pude leer '+f.name)}
+  mat(d);S[k].docs.push(d)}
+ inp.value='';render()}
+function upd(k,i,f,v){const d=S[k].docs[i];d[f]=v;if(f=='qi'||f=='pi')mat(d);render()}
+function updRow(k,i,j,f,v){S[k].docs[i].rows[j][f]=f=='d'?v:(v===''?null:num(v));render()}
+function delRow(k,i,j){S[k].docs[i].rows.splice(j,1);render()}
+function addRow(k,i){S[k].docs[i].rows.push({d:'Producto',q:1,p:0,g:null});render()}
+function delDoc(k,i){S[k].docs.splice(i,1);render()}
+const net=(d,r)=>r.p*(1-(r.g!=null&&isFinite(r.g)?r.g:d.disc)/100)/(d.iva?1.21:1);
+const sumaRaw=d=>d.raw.reduce((a,r)=>a+(r.n.length==5?r.n[4]:pick(r.n,d.qi)*pick(r.n,d.pi)*(1-d.disc/100)),0);
+
+function consolidate(k){
+ const w=$('#cgw'+k).checked,m={};
+ S[k].docs.forEach(d=>d.rows.forEach(r=>{const nm=norm(r.d);if(!nm)return;const c=net(d,r),b=c<=0.005,key=nm+(b?'|b':'');
+  const e=m[key]||(m[key]={d:r.d,q:0,ps:[],pq:[],b});e.q+=r.q;e.ps.push(c);e.pq.push(r.q)}));
+ return Object.values(m).map(e=>{const sq=e.pq.reduce((a,b)=>a+b,0);
+  const c=e.b?0:(w&&sq?e.ps.reduce((a,p,i)=>a+p*e.pq[i],0)/sq:e.ps.reduce((a,b)=>a+b,0)/e.ps.length);
+  return{d:e.d,q:e.q,c,n:e.ps.length,b:e.b}})}
+
+function sec(k){
+ const docs=S[k].docs.map((d,i)=>{
+  const smp=d.raw.slice(0,2).map(r=>esc(r.d)+' → '+r.n.map((x,j)=>`[${j+1}]=${x}`).join(' ')).join(' | ');
+  return`<div class="cg-card"><b>${esc(d.name)}</b> <button class="cg-x" onclick="CG.delDoc('${k}',${i})">✕ quitar</button>
+  <div class="cg-g">
+  <label>Descuento % (si el PDF no trae la columna)<input type="number" step="any" value="${d.disc}" onchange="CG.upd('${k}',${i},'disc',+this.value)"></label>
+  <label>N° columna cantidad<input type="number" value="${d.qi}" onchange="CG.upd('${k}',${i},'qi',+this.value)"></label>
+  <label>N° columna precio unit.<input type="number" value="${d.pi}" onchange="CG.upd('${k}',${i},'pi',+this.value)"></label>
+  <label class="cg-ck"><input type="checkbox" ${d.iva?'checked':''} onchange="CG.upd('${k}',${i},'iva',this.checked)">Los precios ya incluyen IVA 21%</label></div>
+  <small>Así lee los números de cada línea: ${smp||'sin líneas detectadas'}. Usá negativos para contar desde el final (-1 = última).</small>
+  ${isFinite(d.total)?`<small>Total del PDF: ${money(d.total)} · Suma de los renglones leídos: ${money(sumaRaw(d))} ${Math.abs(sumaRaw(d)-d.total)<1?'✅':'⚠️ no coincide, revisá'}</small>`:''}
+  <details><summary>${d.rows.length} renglones (editar)</summary><div class="cg-wrap"><table>
+  <tr><th>Producto</th><th class="cg-n">Cant.</th><th class="cg-n">Precio</th><th class="cg-n">Desc. %</th><th></th></tr>
+  ${d.rows.map((r,j)=>`<tr><td><input type="text" value="${esc(r.d)}" onchange="CG.updRow('${k}',${i},${j},'d',this.value)"></td>
+  <td><input type="text" value="${r.q}" onchange="CG.updRow('${k}',${i},${j},'q',this.value)"></td>
+  <td><input type="text" value="${r.p}" onchange="CG.updRow('${k}',${i},${j},'p',this.value)"></td>
+  <td><input type="text" value="${r.g??''}" placeholder="${d.disc}" onchange="CG.updRow('${k}',${i},${j},'g',this.value)"></td>
+  <td><button class="cg-x" onclick="CG.delRow('${k}',${i},${j})">✕</button></td></tr>`).join('')}
+  </table></div><button onclick="CG.addRow('${k}',${i})">+ renglón</button></details></div>`}).join('');
+ const L=consolidate(k);
+ const tab=L.length?`<h3 style="font-size:15px">Lista consolidada</h3><div class="cg-wrap"><table><tr><th>Producto</th><th class="cg-n">Cant. total</th><th class="cg-n">Costo unit.</th><th class="cg-n">Precios promediados</th></tr>
+ ${L.map(r=>`<tr><td>${esc(r.d)}${r.b?' 🎁 bonificado':''}</td><td class="cg-n">${r.q}</td><td class="cg-n">${money(r.c)}</td><td class="cg-n">${r.n}</td></tr>`).join('')}</table></div>`:'';
+ $('#cg'+k).innerHTML=docs+tab}
+
+let FINAL=[];
+const M={fecha:new Date().toISOString().slice(0,10),prov:'',nro:''};
+const rnd=n=>Math.round(n*100)/100;
+function final(){
+ const m={};
+ [...consolidate('A'),...consolidate('B')].forEach(r=>{const key=norm(r.d)+(r.b?'|b':'');
+  const e=m[key]||(m[key]={d:r.d,q:0,t:0,b:r.b});e.q+=r.q;e.t+=r.q*r.c});
+ FINAL=Object.values(m).map(e=>({d:e.d,q:e.q,c:e.q?e.t/e.q:0,b:e.b})).sort((a,b)=>a.d.localeCompare(b.d)||a.b-b.b);
+ if(!FINAL.length){$('#cgF').innerHTML='<small>Subí al menos un PDF.</small>';return}
+ const tot=FINAL.reduce((a,r)=>a+r.q*r.c,0);
+ $('#cgF').innerHTML=`<div class="cg-g"><label>Fecha de la factura<input type="date" value="${M.fecha}" onchange="CG.M.fecha=this.value"></label><label>Proveedor<input type="text" value="${esc(M.prov)}" onchange="CG.M.prov=this.value"></label><label>N° de factura<input type="text" value="${esc(M.nro)}" onchange="CG.M.nro=this.value"></label></div>
+ <div class="cg-bar"><button onclick="CG.aCompra()">📥 Cargar en una nueva factura de compra</button><button onclick="CG.dlPanel()">💾 Guardar archivo (.json)</button><button onclick="CG.cp('tsv')">Copiar para planilla</button><button onclick="CG.cp('json')">Copiar JSON</button><button onclick="CG.dl()">Descargar CSV</button></div>
+ <div class="cg-wrap"><table><tr><th>Producto</th><th class="cg-n">Cantidad</th><th class="cg-n">Costo real unit.</th><th class="cg-n">Total</th></tr>
+ ${FINAL.map(r=>`<tr><td>${esc(r.d)}${r.b?' 🎁 bonificado':''}</td><td class="cg-n">${r.q}</td><td class="cg-n">${money(r.c)}</td><td class="cg-n">${money(r.q*r.c)}</td></tr>`).join('')}
+ <tr><th>Total</th><th></th><th></th><th class="cg-n">${money(tot)}</th></tr></table></div>
+ <small>Costos sin IVA. La mercadería con 100% de descuento queda como bonificada (costo $0) en una línea aparte, sin mezclarse con el promedio. Si un producto está en ambos proveedores, se unifica con costo ponderado por cantidad.</small>`}
+function cp(t){const s=t=='json'?JSON.stringify(FINAL.map(r=>({producto:r.d,cantidad:r.q,costo:r.b?0:rnd(r.c),bonificado:!!r.b})),null,1)
+ :FINAL.map(r=>[r.d,r.q,r.b?0:rnd(r.c),r.b?'bonificado':''].join('\t')).join('\n');
+ navigator.clipboard.writeText(s).then(()=>alert('Copiado'),()=>alert('No se pudo copiar'))}
+function buildObj(){return{formato:'compra-proveedor-v1',fecha:M.fecha,proveedor:M.prov,numero_factura:M.nro,
+ items:FINAL.map(r=>({nombre:r.d,cantidad:Math.round(r.q),costoUnitario:r.b?0:rnd(r.c),bonificado:!!r.b}))}}
+async function aCompra(){if(!FINAL.length){alert('Primero subí al menos un PDF.');return}
+ abrirModalCompra();await importarCompraDesdeObjeto(buildObj())}
+function dlPanel(){const o=buildObj();
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,1)],{type:'application/json'}));
+ a.download='compra_'+(M.prov||'proveedor').replace(/[^\w-]+/g,'_')+'_'+M.fecha+'.json';a.click()}
+function dl(){const s='producto;cantidad;costo;bonificado\n'+FINAL.map(r=>`"${r.d.replace(/"/g,'""')}";${r.q};${r.b?0:rnd(r.c)};${r.b?'si':''}`).join('\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+s],{type:'text/csv'}));a.download='costos.csv';a.click()}
+function render(){sec('A');sec('B');final()}
+function ensurePdf(){
+ if(window.pdfjsLib&&window.pdfjsLib.getDocument)return Promise.resolve();
+ return new Promise((res,rej)=>{const s=document.createElement('script');
+  s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  s.onload=()=>{pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';res()};
+  s.onerror=()=>rej(new Error('No se pudo cargar el lector de PDF (revisá la conexión).'));
+  document.head.appendChild(s)})}
+function init(){if($('#cgF'))render()}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+return{load,upd,updRow,delRow,addRow,delDoc,cp,dl,dlPanel,aCompra,render,M};
+})();
+
+/* ---------- Importar compra desde el archivo del generador de costos ---------- */
+function _normNombreCompra(s) {
+    return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2')
+        .replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+async function _asegurarPromosCacheCompra() {
+    if (promosCache.length === 0) {
+        let allRows = [], from = 0;
+        while (true) {
+            const { data, error } = await supabase.from('promociones').select('id, nombre, precio, precio_anterior, stock').range(from, from + 999);
+            if (error) { console.error(error); break; }
+            allRows = allRows.concat(data || []);
+            if (!data || data.length < 1000) break;
+            from += 1000;
+        }
+        promosCache = allRows;
+    }
+    let dl = document.getElementById('compraProdLista');
+    if (!dl) { dl = document.createElement('datalist'); dl.id = 'compraProdLista'; document.body.appendChild(dl); }
+    dl.innerHTML = promosCache.map(p => `<option value="${escapeHtml(p.nombre || '')}"></option>`).join('');
+}
+function _mejorCoincidenciaCompra(nombre) {
+    const n = _normNombreCompra(nombre);
+    const tk = new Set(n.split(' '));
+    const nums = [...tk].filter(t => /\d/.test(t)).sort().join(',');
+    let best = null, bs = 0;
+    for (const p of promosCache) {
+        const pn = _normNombreCompra(p.nombre);
+        if (pn === n) return { p, exacto: true };
+        const pt = new Set(pn.split(' '));
+        if ([...pt].filter(t => /\d/.test(t)).sort().join(',') !== nums) continue; // los números (tamaños) deben coincidir
+        let inter = 0; tk.forEach(t => { if (pt.has(t)) inter++; });
+        const s = inter / (tk.size + pt.size - inter);
+        if (s > bs) { bs = s; best = p; }
+    }
+    return bs >= 0.6 ? { p: best, exacto: false } : null;
+}
+function _itemExistenteCompra(p, base) {
+    return { esNuevo: false, id: p.id, nombre: p.nombre, stockActual: p.stock ?? 0, precioActual: p.precio ?? 0,
+        cantidad: base.cantidad, costoUnitario: base.bonificado ? 0 : base.costoUnitario, bonificado: !!base.bonificado,
+        nuevoPrecio: '', importado: true, nombreArchivo: base.nombreArchivo, sugerido: !!base.sugerido, viaAlias: !!base.viaAlias };
+}
+/* ---------- Correcciones recordadas (alias nombre del archivo -> producto del stock) ----------
+   Cada vez que se guarda una compra importada, el nombre que venía en el archivo queda asociado al
+   producto elegido (vinculado a mano, coincidencia aproximada aceptada o producto nuevo creado),
+   así la próxima importación lo reconoce sola.
+   Para que se guarden en Supabase (disponibles en todos tus dispositivos), ejecutar una sola vez:
+
+   create table alias_compras (
+       alias text primary key,
+       producto_id text,
+       producto_nombre text,
+       created_at timestamp with time zone default now()
+   );
+
+   Si la tabla no existe, se guardan solo en este navegador (localStorage). */
+let aliasCompraCache = null;
+let aliasCompraEnDB = true;
+async function _cargarAliasCompra() {
+    const m = {};
+    try {
+        const { data, error } = await supabase.from('alias_compras').select('alias, producto_id, producto_nombre').limit(5000);
+        if (error) throw error;
+        (data || []).forEach(r => { m[r.alias] = { id: r.producto_id, nombre: r.producto_nombre }; });
+        aliasCompraEnDB = true;
+    } catch (e) {
+        aliasCompraEnDB = false;
+        try { Object.assign(m, JSON.parse(localStorage.getItem('compraAliases') || '{}')); } catch (_) {}
+    }
+    aliasCompraCache = m;
+    return m;
+}
+async function _guardarAliasCompra(alias, id, nombre) {
+    aliasCompraCache[alias] = { id: String(id), nombre };
+    if (aliasCompraEnDB) {
+        const { error } = await supabase.from('alias_compras').upsert({ alias, producto_id: String(id), producto_nombre: nombre }, { onConflict: 'alias' });
+        if (!error) return;
+        aliasCompraEnDB = false;
+    }
+    try { localStorage.setItem('compraAliases', JSON.stringify(aliasCompraCache)); } catch (_) {}
+}
+async function _registrarAliasesCompra() {
+    try {
+        if (!aliasCompraCache) await _cargarAliasCompra();
+        for (const it of comprasItemsActuales) {
+            if (!it.importado || !it.nombreArchivo) continue;
+            const key = _normNombreCompra(it.nombreArchivo);
+            const id = it.esNuevo ? it.productoIdCreado : it.id;
+            if (id == null || key === _normNombreCompra(it.nombre)) continue;
+            const prev = aliasCompraCache[key];
+            if (prev && String(prev.id) === String(id)) continue;
+            await _guardarAliasCompra(key, id, it.nombre);
+        }
+    } catch (e) {
+        console.warn('No se pudieron guardar las correcciones de nombres:', e);
+    }
+}
+async function importarArchivoCompra(input) {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    try { await importarCompraDesdeObjeto(JSON.parse(await f.text())); }
+    catch (e) { console.error(e); alert('No se pudo leer el archivo: ' + e.message); }
+    finally { input.value = ''; }
+}
+async function importarCompraDesdeObjeto(o) {
+    try {
+        if (!o || !Array.isArray(o.items)) throw new Error('El archivo no tiene el formato esperado.');
+        if (comprasItemsActuales.length > 0 && !confirm('Ya hay productos en esta factura. ¿Agregar los del archivo a la lista?')) return;
+        await _asegurarPromosCacheCompra();
+        await cargarCategoriasSelectCompra();
+        const selMasiva = document.getElementById('compraImportCatMasiva');
+        if (selMasiva) selMasiva.innerHTML = document.getElementById('compraNuevoCategoria').innerHTML;
+        if (o.fecha) document.getElementById('compraFecha').value = o.fecha;
+        if (o.proveedor) document.getElementById('compraProveedor').value = o.proveedor;
+        if (o.numero_factura) document.getElementById('compraNumeroFactura').value = o.numero_factura;
+        const aliasMap = await _cargarAliasCompra();
+        let nuevos = 0, aprox = 0, aliasUsados = 0;
+        o.items.forEach(it => {
+            const base = { cantidad: Math.round(Number(it.cantidad)) || 0, costoUnitario: Number(it.costoUnitario) || 0,
+                bonificado: !!it.bonificado, nombreArchivo: String(it.nombre || '') };
+            const aliasHit = aliasMap[_normNombreCompra(base.nombreArchivo)];
+            const pAlias = aliasHit ? promosCache.find(x => String(x.id) === String(aliasHit.id)) : null;
+            if (pAlias) { base.viaAlias = true; aliasUsados++; comprasItemsActuales.push(_itemExistenteCompra(pAlias, base)); return; }
+            const m = _mejorCoincidenciaCompra(base.nombreArchivo);
+            if (m) {
+                base.sugerido = !m.exacto; if (!m.exacto) aprox++;
+                comprasItemsActuales.push(_itemExistenteCompra(m.p, base));
+            } else {
+                nuevos++;
+                comprasItemsActuales.push({ esNuevo: true, nombre: base.nombreArchivo, categoriaId: '', precioVenta: 0,
+                    costoUnitario: base.bonificado ? 0 : base.costoUnitario, cantidad: base.cantidad, bonificado: base.bonificado,
+                    imagenFile: null, importado: true, nombreArchivo: base.nombreArchivo });
+            }
+        });
+        renderCompraItemsList();
+        showToast(`📂 ${o.items.length} productos importados · ${nuevos} nuevos · ${aliasUsados} reconocidos por correcciones anteriores · ${aprox} con coincidencia aproximada (revisalos)`, 5000);
+    } catch (e) {
+        console.error(e);
+        alert('No se pudo importar la compra: ' + e.message);
+    }
+}
+function compraImportExtra(item, idx) {
+    if (!item.importado) return '';
+    const cats = (allCategories || []).map(c => `<option value="${c.id}" ${String(c.id) === String(item.categoriaId) ? 'selected' : ''}>${escapeHtml(c.nombre)}</option>`).join('');
+    const aviso = item.esNuevo
+        ? '<span style="color:#10b981;">🆕 No está en el stock: se creará como producto nuevo (elegí categoría y precio de venta).</span>'
+        : (item.sugerido ? '<span style="color:#d97706;">⚠️ Coincidencia aproximada: revisá que sea el mismo producto.</span>'
+                         : (item.viaAlias ? '<span style="color:#059669;">✅ Reconocido por una corrección guardada.</span>' : '<span style="color:#059669;">✅ Producto encontrado en el stock.</span>'));
+    return `<div style="font-size:0.8em; margin:4px 0; padding:6px; background:#f8fafc; border-radius:6px;">
+        <div>En el archivo: <i>${escapeHtml(item.nombreArchivo || '')}</i> — ${aviso}</div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; align-items:center;">
+            ${item.esNuevo ? `
+            <label>Nombre: <input type="text" value="${escapeHtml(item.nombre || '')}" style="width:220px;" onchange="updateCompraItemField(${idx}, 'nombre', this.value)"></label>
+            <label>Categoría: <select onchange="updateCompraItemField(${idx}, 'categoriaId', this.value)"><option value="">Seleccionar...</option>${cats}</select></label>`
+            : `<button type="button" onclick="compraItemACrearNuevo(${idx})" style="background:#fff; color:#6366f1; border:1px solid #6366f1; padding:4px 8px; border-radius:6px; cursor:pointer; font-size:0.9em;">No es este: crear como producto nuevo</button>`}
+            <label>Vincular a un producto del stock: <input type="text" list="compraProdLista" placeholder="Escribí el nombre..." style="width:220px;" onchange="compraVincularItem(${idx}, this.value)"></label>
+        </div></div>`;
+}
+function compraVincularItem(idx, valor) {
+    const it = comprasItemsActuales[idx];
+    if (!it || !valor) return;
+    const n = _normNombreCompra(valor);
+    const p = promosCache.find(x => _normNombreCompra(x.nombre) === n);
+    if (!p) { alert('No encontré ese producto en el stock. Elegí uno de la lista que aparece al escribir.'); renderCompraItemsList(); return; }
+    comprasItemsActuales[idx] = _itemExistenteCompra(p, { cantidad: it.cantidad, costoUnitario: it.costoUnitario, bonificado: it.bonificado, nombreArchivo: it.nombreArchivo });
+    renderCompraItemsList();
+}
+function compraItemACrearNuevo(idx) {
+    const it = comprasItemsActuales[idx];
+    if (!it) return;
+    comprasItemsActuales[idx] = { esNuevo: true, nombre: it.nombreArchivo || it.nombre, categoriaId: '', precioVenta: 0,
+        costoUnitario: it.costoUnitario, cantidad: it.cantidad, bonificado: !!it.bonificado, imagenFile: null,
+        importado: true, nombreArchivo: it.nombreArchivo };
+    renderCompraItemsList();
+}
+function compraCategoriaMasiva() {
+    const cat = document.getElementById('compraImportCatMasiva').value;
+    if (!cat) { alert('Elegí una categoría.'); return; }
+    comprasItemsActuales.forEach(it => { if (it.esNuevo && !it.categoriaId) it.categoriaId = cat; });
+    renderCompraItemsList();
+}
+
 function updateCompraItemField(idx, field, value) {
     const item = comprasItemsActuales[idx];
     if (!item) return;
@@ -12764,6 +13121,8 @@ function updateCompraItemField(idx, field, value) {
     }
     else if (field === 'nuevoPrecio') item.nuevoPrecio = value === '' ? '' : parseFloat(value);
     else if (field === 'precioVenta') item.precioVenta = parseFloat(value) || 0;
+    else if (field === 'nombre') item.nombre = String(value || '').trim();
+    else if (field === 'categoriaId') item.categoriaId = value;
 
     calcularTotalCompraFactura();
 }
@@ -12840,6 +13199,15 @@ async function _guardarCompraImpl() {
 
     const esEdicion = !!compraIdEditando;
 
+    {
+        const incompletos = comprasItemsActuales.filter(it => it.esNuevo && !it.productoIdCreado &&
+            (!it.categoriaId || !(Number(it.precioVenta) > 0) || !String(it.nombre || '').trim()));
+        if (incompletos.length > 0) {
+            alert('Faltan categoría y/o precio de venta en ' + incompletos.length + ' producto(s) nuevo(s):\n- ' +
+                incompletos.slice(0, 10).map(i => i.nombre).join('\n- ') + (incompletos.length > 10 ? '\n...' : ''));
+            return;
+        }
+    }
     const mensajeConfirmacion = esEdicion
         ? '¿Confirma guardar los cambios de esta factura? Se ajustará el stock por la diferencia de cantidades y se actualizará el costo de los productos.'
         : '¿Confirma guardar esta factura de compra? Se actualizará el stock (y precios, si corresponde) de los productos.';
@@ -13018,6 +13386,8 @@ async function _guardarCompraImpl() {
 
             if (compraError) throw compraError;
         }
+
+        await _registrarAliasesCompra();
 
         // Invalidar caches para reflejar stock/precio actualizados en el resto del panel
         promosCache = [];
@@ -13671,6 +14041,18 @@ async function calcularGananciaNeta() {
         </div>
 
         <hr style="border-top:1px solid #eee; margin:15px 0;">
+
+        <!-- Importar compra desde archivo -->
+        <div style="background:#eef2ff; border:1px dashed #6366f1; border-radius:10px; padding:12px; margin-bottom:12px;">
+            <b>📂 Importar compra desde archivo (.json) del generador de costos</b>
+            <div style="margin-top:6px;"><input type="file" accept=".json,application/json" onchange="importarArchivoCompra(this)"></div>
+            <div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:0.85em;">
+                <span>Categoría para todos los productos nuevos sin categoría:</span>
+                <select id="compraImportCatMasiva" style="padding:6px; border-radius:6px; border:1px solid #ccc;"></select>
+                <button type="button" onclick="compraCategoriaMasiva()" style="padding:6px 10px; border:none; border-radius:6px; background:#6366f1; color:white; cursor:pointer;">Aplicar</button>
+            </div>
+            <small style="color:#555; display:block; margin-top:6px;">Carga fecha, proveedor, productos, cantidades y costos. Los que ya existen se vinculan solos (podés cambiarlos); los que no, quedan como producto nuevo. Antes de guardar podés editar todo.</small>
+        </div>
 
         <!-- Buscador de producto existente -->
         <div style="position:relative; margin-bottom:10px;">
